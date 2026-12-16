@@ -24,6 +24,36 @@ const profile = (s) => ({
   code: s.candidate ? s.code : null,
   bound: !!s.owner,
 });
+const hosts = [
+  "https://bots.idoris.ai",
+  "https://saleportgram.jhfnetboy.workers.dev",
+];
+function ownWebhook(url, origin, id) {
+  return (hosts.includes(origin) ? hosts : [origin]).some(
+    (base) => url === base + "/hooks/" + id,
+  );
+}
+// Serialize Telegram webhook changes for the same bot. Bound the lock lifetime
+// to recover after an interrupted Worker invocation.
+async function withBotLock(e, bot, fn) {
+  const id = "webhook:" + bot;
+  const nonce = crypto.getRandomValues(new Uint32Array(1))[0];
+  check(
+    await run(
+      e,
+      "INSERT INTO limits(id,count,expires) VALUES (?,?,unixepoch()+60) ON CONFLICT(id) DO UPDATE SET count=excluded.count,expires=excluded.expires WHERE limits.expires<unixepoch()",
+      id,
+      nonce,
+    ),
+    "请求过于频繁，请稍后再试",
+    429,
+  );
+  try {
+    return await fn();
+  } finally {
+    await run(e, "DELETE FROM limits WHERE id=? AND count=?", id, nonce);
+  }
+}
 async function connect(e, token, origin, old) {
   check(
     /^\d{4,20}:[A-Za-z0-9_-]{25,80}$/.test(token),
@@ -32,11 +62,23 @@ async function connect(e, token, origin, old) {
   const call = (method, args) => telegram(e, token, method, args);
   const bot = await call("getMe");
   check(bot.is_bot && /^[A-Za-z0-9_]+$/.test(bot.username), "无法识别此 Bot");
+  if (old) check(old.bot === String(bot.id), "只能更换同一个 Bot 的 Token");
+  return withBotLock(e, bot.id, () =>
+    register(e, token, origin, old, bot, call),
+  );
+}
+async function register(e, token, origin, old, bot, call) {
   const prior = await one(
     e,
     "SELECT id,owner,secret FROM shops WHERE bot=?",
     String(bot.id),
   );
+  if (old)
+    check(
+      prior?.id === old.id && prior.secret === old.secret,
+      "请重新打开管理页",
+      409,
+    );
   // Only Telegram can validate a replacement token. Never transfer shop ownership.
   const reconnect =
     !old &&
@@ -45,17 +87,16 @@ async function connect(e, token, origin, old) {
   const resume = !old && prior && (!prior.owner || reconnect);
   const id = old?.id || (resume && prior.id) || uid(20),
     callback = origin + "/hooks/" + id;
-  if (old) check(old.bot === String(bot.id), "只能更换同一个 Bot 的 Token");
   const info = await call("getWebhookInfo");
   if (
     prior?.owner &&
     !old &&
     !reconnect &&
-    (!info.url || info.url === origin + "/hooks/" + prior.id)
+    (!info.url || ownWebhook(info.url, origin, prior.id))
   )
     check(false, "该 Bot 已绑定，请在 Telegram 私聊发送 /manage。", 409);
   check(
-    !info.url || info.url === callback,
+    !info.url || ownWebhook(info.url, origin, id),
     "此 Bot 已接入其他服务。请先在原服务解除托管。",
     409,
   );
@@ -178,69 +219,77 @@ export async function admin(e, action, key, b, origin, ip) {
   );
   check(s, "会话过期，请从 Telegram 发送 /manage 重新进入", 401);
   if (action === "status") return json({ ...profile(s), mail: mailOn(e) });
-  if (action === "disconnect") {
-    check(b.username === s.username, "请输入完整的 Bot 用户名");
-    check(s.ready && s.owner, "请先完成绑定");
-    const count = await one(
-      e,
-      "UPDATE shops SET paused=1 WHERE id=? AND NOT EXISTS(SELECT 1 FROM orders WHERE shop=shops.id AND status NOT IN ('已取消','已完成','咨询结束')) RETURNING id",
-      s.id,
-    );
-    check(count, "请先处理未完成的订单");
-    const token = await open(e, s.id, s.secret);
-    const { url } = await telegram(e, token, "getWebhookInfo");
-    if (url === origin + "/hooks/" + s.id)
-      await telegram(e, token, "deleteWebhook", {
-        drop_pending_updates: false,
-      });
-    // Keep order history but remove active credentials and revoke all browser sessions.
-    await run(
-      e,
-      "UPDATE shops SET secret='',hook='',paused=1,ready=0,link=NULL,code=NULL WHERE id=?",
-      s.id,
-    );
-    await run(e, "DELETE FROM sessions WHERE shop=?", s.id);
-    await run(
-      e,
-      "UPDATE products SET auto=0,qr=NULL,live=NULL,revision=revision+1 WHERE shop=?",
-      s.id,
-    );
-    return json({ ok: true });
-  }
+  if (action === "disconnect")
+    return withBotLock(e, s.bot, async () => {
+      check(b.username === s.username, "请输入完整的 Bot 用户名");
+      check(s.ready && s.owner, "请先完成绑定");
+      const count = await one(
+        e,
+        "UPDATE shops SET paused=1 WHERE id=? AND secret=? AND NOT EXISTS(SELECT 1 FROM orders WHERE shop=shops.id AND status NOT IN ('已取消','已完成','咨询结束')) RETURNING id",
+        s.id,
+        s.secret,
+      );
+      check(count, "请先处理未完成的订单");
+      const token = await open(e, s.id, s.secret);
+      try {
+        const { url } = await telegram(e, token, "getWebhookInfo");
+        if (ownWebhook(url, origin, s.id))
+          await telegram(e, token, "deleteWebhook", {
+            drop_pending_updates: false,
+          });
+      } catch (error) {
+        if (error.status !== 410) throw error;
+      }
+      // Keep order history but remove active credentials and revoke all browser sessions.
+      await run(
+        e,
+        "UPDATE shops SET secret='',hook='',paused=1,ready=0,link=NULL,code=NULL WHERE id=?",
+        s.id,
+      );
+      await run(e, "DELETE FROM sessions WHERE shop=?", s.id);
+      await run(
+        e,
+        "UPDATE products SET auto=0,qr=NULL,live=NULL,revision=revision+1 WHERE shop=?",
+        s.id,
+      );
+      return json({ ok: true });
+    });
   if (action === "logout") {
     await run(e, "DELETE FROM sessions WHERE hash=?", h);
     return json({ ok: true });
   }
   if (action === "bind" && !s.owner)
     return json({ link: await bindLink(e, s.id, s.username) });
-  if (action === "confirm" && !s.ready) {
-    if (!s.owner) {
-      check(
-        s.candidate && s.code === b.code && s.expires > now(),
-        "核对码已过期，请重新绑定",
-      );
-      check(
-        await run(
-          e,
-          "UPDATE shops SET owner=candidate,code=NULL,link=NULL WHERE id=? AND candidate=? AND code=? AND owner IS NULL",
-          s.id,
-          s.candidate,
-          s.code,
-        ),
-        "请刷新状态",
-      );
-    }
-    await telegram(e, await open(e, s.id, s.secret), "sendMessage", {
-      chat_id: s.owner || s.candidate,
-      text: "Saleportgram · 试收订单\n这是一条测试消息，不会实际收款。确认后回到网页发布首件商品。",
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: "已收到，完成绑定", callback_data: "ready" }],
-        ],
-      },
+  if (action === "confirm" && !s.ready)
+    return withBotLock(e, s.bot, async () => {
+      if (!s.owner) {
+        check(
+          s.candidate && s.code === b.code && s.expires > now(),
+          "核对码已过期，请重新绑定",
+        );
+        check(
+          await run(
+            e,
+            "UPDATE shops SET owner=candidate,code=NULL,link=NULL WHERE id=? AND candidate=? AND code=? AND owner IS NULL AND secret=?",
+            s.id,
+            s.candidate,
+            s.code,
+            s.secret,
+          ),
+          "请刷新状态",
+        );
+      }
+      await telegram(e, await open(e, s.id, s.secret), "sendMessage", {
+        chat_id: s.owner || s.candidate,
+        text: "Saleportgram · 试收订单\n这是一条测试消息，不会实际收款。确认后回到网页发布首件商品。",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "已收到，完成绑定", callback_data: "ready" }],
+          ],
+        },
+      });
+      return json({ ok: true });
     });
-    return json({ ok: true });
-  }
   check(s.ready, "请先完成绑定", 403);
   if (s.kind === "setup")
     await run(
@@ -252,11 +301,18 @@ export async function admin(e, action, key, b, origin, ip) {
   if (action === "rotate")
     return connect(e, String(b.token || "").trim(), origin, s);
   if (action === "pause")
-    await run(
-      e,
-      "UPDATE shops SET paused=? WHERE id=?",
-      b.paused ? 1 : 0,
-      s.id,
+    await withBotLock(e, s.bot, async () =>
+      check(
+        await run(
+          e,
+          "UPDATE shops SET paused=? WHERE id=? AND secret=?",
+          b.paused ? 1 : 0,
+          s.id,
+          s.secret,
+        ),
+        "请重新打开管理页",
+        409,
+      ),
     );
   else if (action === "export") return page(e, b.id, s.id, b.lang);
   else if (action === "list") {

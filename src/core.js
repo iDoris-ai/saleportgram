@@ -97,6 +97,14 @@ export async function telegram(e, token, method, body = {}) {
   } catch {
     throw new Problem("Telegram 连接超时，请稍后重试", 502);
   }
+  // A revoked token cannot remove a webhook. Only accept Telegram's explicit rejection.
+  if (
+    !data.ok &&
+    data.error_code === 401 &&
+    ["getWebhookInfo", "deleteWebhook"].includes(method)
+  ) {
+    throw new Problem("Token 已失效", 410);
+  }
   check(
     data.ok,
     method === "getMe"
