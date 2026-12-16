@@ -1,6 +1,6 @@
 # Saleportgram 服务端运行手册
 
-试用地址为 [saleportgram.jhfnetboy.workers.dev](https://saleportgram.jhfnetboy.workers.dev/)。平台运行在 Cloudflare，日常无需保持开发机、终端或浏览器在线。
+试用地址为 [bots.idoris.ai](https://bots.idoris.ai/)。平台运行在 Cloudflare，日常无需保持开发机、终端或浏览器在线。
 
 | 部分 | 运行位置 | 作用 |
 |---|---|---|
@@ -8,7 +8,7 @@
 | 业务服务 | Worker `saleportgram` | 同源管理 API、商品页、Telegram 和邮件回调 |
 | 数据 | D1 `saleportgram`，绑定 `DB` | 店铺、订单、发布版本、会话、消息映射、任务 |
 | 定时维护 | Worker Cron，每五分钟 | 处理待投递邮件和待执行事件，清理过期会话与七天前的事件 |
-| 邮件 | 可选的 Resend | 验证码、付款附件、回信及投递回执 |
+| 邮件 | 可选的 Resend | 验证码、纯文字提醒、回信及投递回执 |
 
 ## 本地运行与测试
 
@@ -28,6 +28,7 @@ npm run dev
 npm test
 npx playwright install chromium
 npm run test:browser
+npm run test:languages
 npm run test:storefront
 npm run check
 ```
@@ -46,24 +47,25 @@ npx wrangler whoami
 npm test
 npm run check
 npm run db:remote
-npm run deploy
+npm run deploy -- --var "BUILD_SHA:$(git rev-parse HEAD)"
 ```
 
-全新环境先使用独立的 Worker 名称，运行 `npx wrangler d1 create <新库名>`，替换配置中的库名和 ID，保留绑定名 `DB`。首次部署后用 `npx wrangler secret put MASTER_KEY` 从安全输入设置独立随机密钥，至少 32 字符。保留独立备份。密钥生效前不要开放真实接入。
+全新环境先使用独立的 Worker 名称，将 `routes` 改成自己的域名或移除。按需修改 `src/index.js` 的目录首页主机名和 `src/page.js` 的安全说明域名。然后运行 `npx wrangler d1 create <新库名>`，替换配置中的库名和 ID，保留绑定名 `DB`。首次部署后用 `npx wrangler secret put MASTER_KEY` 从安全输入设置独立随机密钥，至少 32 字符。保留独立备份。密钥生效前不要开放真实接入。
 
 ```sh
-curl -fsS https://saleportgram.jhfnetboy.workers.dev/healthz
-BASE_URL=https://saleportgram.jhfnetboy.workers.dev npm run test:browser
+curl -fsS https://bots.idoris.ai/healthz
+HUB_URL=https://bots.idoris.ai npm run test:languages
+BASE_URL=https://bots.idoris.ai/saleportgram npm run test:browser
 npx wrangler deployments list
 ```
 
-健康检查预期返回 `{"ok":true}`，表示数据库可查询且已加载密钥。它不检查外部 Bot 和邮件凭证。验收真实链路时，用专用 Bot 和两个 Telegram 账号，先绑定销售，再用另一个账号从商品页下测试单。测试图片标明仅供演示，不要求真实转账。测试订单与正式店铺分开。
+健康检查包含 `"ok":true` 和部署时传入的 Git 修订号，表示数据库可查询且已加载密钥。它不检查外部 Bot 和邮件凭证。验收真实链路时，用专用 Bot 和两个 Telegram 账号，先绑定销售，再用另一个账号从商品页下测试单。测试图片标明仅供演示，不要求真实转账。测试订单与正式店铺分开。
 
 ## Telegram 托管
 
 销售只在开通页提交自己的 Token。平台确认 Bot 身份和原有回调地址，在数据库按店铺加密保存 Token，单独生成每个 Bot 的 Webhook 密钥。绑定链接十分钟内有效，开通会话三十分钟，管理登录链接五分钟且只能兑换一次。日常管理会话有效期一天。
 
-- 绑定前刷新或关页，可用同一个 Token 恢复未完成的开通。已绑定的销售使用 `/manage`。如果 BotFather 撤销了原 Token，请从仍有效的管理会话更换同一 Bot 的 Token。
+- 绑定前刷新或关页，可用同一个 Token 恢复未完成的开通。已绑定的销售使用 `/manage`。如果 BotFather 撤销了原 Token，可从管理会话更换同一 Bot 的 Token，或在开通页用新 Token 恢复并由原接单账号发送 `/manage`。解除托管会下架商品并删除在线密钥，保留订单和接单人绑定。恢复后需重新发布和恢复接单。
 - 新店不要使用已被其他服务管理的 Bot。系统检测已有 Webhook 时会拒绝覆盖。旧服务如果采用长轮询，需先停止它。
 - `暂停接单` 只停止新订单。下架商品后，下载到外站的文件仍可见，客户进入 Bot 时会看到暂停提示。已有订单通过 `/orders` 处理。
 - 当前 Webhook 使用首次开通的域名。变更域名前应保留旧地址，并安排逐店重新登记回调。不要提前关闭旧地址。
@@ -77,16 +79,16 @@ npx wrangler secret put MAIL_FROM
 npx wrangler secret put RESEND_API_KEY
 ```
 
-`MAIL_FROM` 使用已验证域名的发件地址。客户在 **待客服确认**、**待客户确认** 或 **待发付款通知** 阶段点击 **也发到邮箱**，验证成功后可收付款邮件。若固定价商品启用了自动发码，首单会直接发往 Telegram，后续订单可使用此前已验证的邮箱。销售需要等待首次邮箱验证时，先关闭自动发码。
+`MAIL_FROM` 使用已验证域名的发件地址。客户在 **待客服确认**、**待客户确认** 或 **待发付款通知** 阶段点击 **也发到邮箱**，验证成功后可收到纯文字订单提醒。邮件不带收款码、支付链接、账户或商家自填内容。若固定价商品启用了自动提醒，首单会直接发往 Telegram，后续订单可使用此前已验证的邮箱。销售需要等待首次邮箱验证时，先关闭自动提醒。
 
-如需回信，按 [Resend 收信说明](https://resend.com/docs/dashboard/receiving/introduction) 设置专用收信子域和 MX。配置回调到 `https://saleportgram.jhfnetboy.workers.dev/mailhook`，订阅 `email.received`、`email.delivered`、`email.bounced`、`email.complained`、`email.failed`。API 密钥还需能读取收信正文。
+如需回信，按 [Resend 收信说明](https://resend.com/docs/dashboard/receiving/introduction) 设置专用收信子域和 MX。配置回调到 `https://bots.idoris.ai/mailhook`，订阅 `email.received`、`email.delivered`、`email.bounced`、`email.complained`、`email.failed`。API 密钥还需能读取收信正文。
 
 ```sh
 npx wrangler secret put REPLY_DOMAIN
 npx wrangler secret put RESEND_WEBHOOK_SECRET
 ```
 
-`REPLY_DOMAIN` 是收信域名，不含 @。Webhook 密钥用于校验回调签名。销售可引用来自邮件的文字消息，确认后发送邮件回复。收信附件只提示运营人员到 Resend 后台检查。回信和付款截图都不能确认到账。
+`REPLY_DOMAIN` 是收信域名，不含 @。Webhook 密钥用于校验回调签名。销售通过 Telegram 回复。邮件来源不作为身份凭证。收信附件只提示运营人员到 Resend 后台检查。回信和付款截图都不能确认到账。
 
 ## 值班与恢复
 

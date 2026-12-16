@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>安全与信任</title>
+    <link rel="stylesheet" href="/hub.css" />
+    <script type="module" src="/directory.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="/directory" class="logo"><i></i>iDORIS</a> / Bots
+        <select id="lang" aria-label="Language"></select>
+      </nav>
+    </header>
+    <main class="trust">
+      <div class="over">Saleportgram</div>
+      <h1>安全与信任</h1>
+      <div class="links">
+        <a href="#merchant">商家托管 ↓</a><a href="#buyer">买家付款 ↓</a
+        ><a href="#proof">核查证据 ↓</a>
+      </div>
+      <section id="merchant">
+        <h2>谁能使用我的 Token？</h2>
+        <p>
+          持有 Token 的人能控制这个 Bot。托管时服务端必须能解密它。我们用
+          AES-GCM 加密后存入 D1，主密钥单独存放在 Worker Secret
+          中。它不会写入商品页或下载包。服务端或管理员权限失陷仍有风险。
+        </p>
+        <p>
+          建议使用专用 Bot。开通前检查域名，只在此页输入 Bot Token。我们不会索取
+          Telegram 登录码、银行卡密码或助记词。
+        </p>
+        <a href="https://core.telegram.org/bots/tutorial#obtain-your-bot-token"
+          >Telegram ↗</a
+        >
+      </section>
+      <section>
+        <h2>如何停用或换密钥？</h2>
+        <p>
+          暂停接单保留旧单。结清订单后，在管理页解除托管，停用回调、移除在线
+          Token 并退出所有会话。历史订单仍保留。怀疑泄露时立即在官方 BotFather
+          撤销 Token，不要等订单结束。
+        </p>
+        <a href="https://t.me/BotFather">@BotFather ↗</a>
+      </section>
+      <section>
+        <h2>谁能看到订单？</h2>
+        <p>
+          已发布的商品和收款方名称公开。订单、聊天标识和已验证邮箱由平台保存，商家可处理自己的订单。未设置订单自动删除期限。下载到外站的文件、历史聊天和备份不会因下架而消失。
+        </p>
+      </section>
+      <section id="buyer">
+        <h2>邮件里有付款码，能扫吗？</h2>
+        <p>
+          不要扫。我们的订单邮件只作提醒，不附二维码、支付链接或账户。自行打开原来的
+          Telegram 对话，输入
+          /orders，找到订单再查看当前收款码。不要从来信跳转。
+        </p>
+        <p>
+          在支付应用确认收款人、币种和金额。任何一项不符或看不清就停止，点「收款信息不符」，再用你原先知道的电话或官网核实。若已扣款，立刻联系支付机构，保留记录，切勿重复付款。
+        </p>
+        <p>旧码截图仍可能收款。不要用旧图，暂停订单也无法撤回已转出的款项。</p>
+        <a
+          href="https://consumer.ftc.gov/consumer-alerts/2023/12/scammers-hide-harmful-links-qr-codes-steal-your-information"
+          >FTC ↗</a
+        >
+      </section>
+      <section>
+        <h2>这家店可靠吗？</h2>
+        <p>
+          收款方由商家填写。平台不做商家实名背书、不保管资金，也不保证退款。即使名字一致，商家或
+          Bot
+          也可能被冒用。首次交易请独立核实商家身份和退换条件。无法确认就不要付款。
+        </p>
+      </section>
+      <section id="proof">
+        <a id="build" hidden></a>
+        <h2>如何验证这些说明？</h2>
+        <p>
+          查看源码和自动化测试，也可以自行部署。我们提供托管与维护。公开代码便于检查设计，不能单独证明线上运行的版本或运营方绝对安全。
+        </p>
+        <div class="links">
+          <a
+            href="https://github.com/iDoris-ai/saleportgram/blob/main/src/core.js"
+            >AES-GCM ↗</a
+          ><a
+            href="https://github.com/iDoris-ai/saleportgram/blob/main/src/email.js"
+            >邮件实现 ↗</a
+          ><a
+            href="https://github.com/iDoris-ai/saleportgram/blob/main/test/flows.test.js"
+            >自动化测试 ↗</a
+          ><a href="https://github.com/iDoris-ai/saleportgram">GitHub ↗</a>
+        </div>
+      </section>
+      <footer>
+        <a class="action" href="/saleportgram">Saleportgram ↗</a
+        ><a href="/directory">机器人目录</a>
+      </footer>
+    </main>
+  </body>
+</html>

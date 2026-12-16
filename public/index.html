@@ -6,14 +6,17 @@
     <title>Saleportgram · Telegram 接单工作台</title>
     <link rel="stylesheet" href="/style.css" />
     <link rel="icon" href="/mark.svg" />
-    <script src="/app.js" defer></script>
+    <script type="module" src="/app.js"></script>
   </head>
   <body>
     <header>
       <nav>
-        <a href="/" class="brand"><img src="/mark.svg" alt="" />Saleportgram</a>
+        <a href="/directory" class="brand"
+          ><img src="/mark.svg" alt="" />Saleportgram</a
+        >
         <div class="row">
-          <button class="plain" id="guide">使用指南 ↗</button
+          <select id="lang" aria-label="Language"></select
+          ><button class="plain" id="guide">使用指南 ↗</button
           ><button id="session" class="outline">管理已有店铺</button>
         </div>
       </nav>
@@ -21,7 +24,9 @@
     <main id="start">
       <section class="intro">
         <div class="eyebrow"><i></i> TELEGRAM BOT HOSTING</div>
-        <h1>让你的 Telegram<br />机器人<span>开始接单。</span></h1>
+        <h1>
+          <span class="lead">让 Telegram Bot</span><br /><span>开始接单。</span>
+        </h1>
         <p>
           连接自己的 Bot，发布商品页。在 Telegram 里和客户沟通、报价、确认收款。
         </p>
@@ -41,10 +46,16 @@
             /><button type="button" id="reveal" class="plain">显示</button>
           </div>
           <small
-            >Token 加密存储，仅用于托管你的
-            Bot。请使用未接入其他服务的机器人。</small
+            >托管服务可解密并使用 Token。请使用专用 Bot，可随时在 BotFather
+            撤销。</small
           >
-          <button class="primary" id="launch">启动托管 <span>→</span></button>
+          <a
+            class="link safety"
+            href="/trust#merchant"
+            target="_blank"
+            rel="noopener"
+            >查看权限、风险与源码 ↗</a
+          ><button class="primary" id="launch">启动托管 <span>→</span></button>
         </form>
         <div id="binding" hidden>
           <h2>绑定接单账号</h2>
@@ -103,7 +114,8 @@
           <small id="status"></small>
         </div>
         <div class="row wrap">
-          <button id="orders" class="outline">订单记录</button
+          <button id="disconnect" class="outline">解除托管</button
+          ><button id="orders" class="outline">订单记录</button
           ><button id="pause" class="outline">暂停接单</button
           ><button id="rotate" class="outline">更换 Token</button>
         </div>
@@ -154,6 +166,15 @@
                 accept="image/png,image/jpeg,image/webp" /></label
             ><button type="button" class="link" id="clear">移除图片</button>
             <h3>价格与接单</h3>
+            <label id="payeeLabel"
+              >付款应用中的收款方名称<input
+                name="payee"
+                required
+                maxlength="80"
+                placeholder="填写付款人实际看到的名称" /></label
+            ><small id="payeeHint"
+              >此名称公开展示，须与实际账户一致。平台不代收或核验身份。</small
+            >
             <div class="fields">
               <label
                 >定价方式<select name="pricing">
@@ -243,7 +264,7 @@
       </div>
     </main>
     <footer>
-      <span>Saleportgram</span
+      <a href="/directory">iDoris Bots</a><a href="/trust">安全与信任</a
       ><button class="plain" id="privacy">隐私与数据</button>
     </footer>
     <dialog id="modal">

@@ -1,15 +1,14 @@
+import { translate } from "../public/words.js";
 import { Webhook } from "standardwebhooks";
 import {
   one,
   run,
   all,
-  amount,
   uid,
   hash,
   now,
   mailOn,
   check,
-  bounded,
   limit,
   open,
   seal,
@@ -59,9 +58,8 @@ export async function verifyEmail(x, st, t, o, state, card) {
         {
           from: x.e.MAIL_FROM,
           to: [email],
-          subject: "Saleportgram 邮箱验证",
-          text:
-            "你的验证码是 " + code + "，10 分钟内有效。若非本人申请，请忽略。",
+          subject: "Saleportgram · " + x.t("邮箱验证"),
+          text: code + " · " + x.t("验证码有效期 10 分钟，非本人申请请忽略。"),
         },
         uid(),
       );
@@ -100,9 +98,9 @@ export async function verifyEmail(x, st, t, o, state, card) {
   await card(x, next, x.s.owner, "客户已验证邮箱，发送前请核对。");
   return card(x, next, x.me, "邮箱已验证。");
 }
-export async function sendMail(x, o, text = null) {
-  const id = text ? uid() : o.id + "-" + o.version;
-  const payload = await seal(x.e, id, JSON.stringify({ text }));
+export async function sendMail(x, o) {
+  const id = o.id + "-" + o.version;
+  const payload = await seal(x.e, id, JSON.stringify({ reminder: true }));
   await run(
     x.e,
     "INSERT OR IGNORE INTO mailjobs(id,shop,ticket,version,payload) VALUES(?,?,?,?,?)",
@@ -112,24 +110,12 @@ export async function sendMail(x, o, text = null) {
     o.version,
     payload,
   );
-  if (!text)
-    await run(
-      x.e,
-      "UPDATE orders SET mail='queued' WHERE shop=? AND id=?",
-      x.s.id,
-      o.id,
-    );
-}
-async function attachment(x, file) {
-  const meta = await x.tg("getFile", { file_id: file });
-  check(meta.file_path && meta.file_size <= 2000000, "图片过大");
-  const res = await (x.e.transport || fetch)(
-    `https://api.telegram.org/file/bot${x.token}/${meta.file_path}`,
-    { signal: AbortSignal.timeout(8000) },
+  await run(
+    x.e,
+    "UPDATE orders SET mail='queued' WHERE shop=? AND id=?",
+    x.s.id,
+    o.id,
   );
-  check(res.ok, "图片无法下载");
-  const bytes = await bounded(res.body, 2000000);
-  return { filename: "payment.jpg", content: bytes.toString("base64") };
 }
 export async function drain(e, shop = null) {
   if (!mailOn(e)) return;
@@ -157,10 +143,17 @@ export async function drain(e, shop = null) {
     );
     const { text } = JSON.parse(await open(e, j.id, j.payload));
     if (
+      !s?.secret ||
+      text ||
       !o?.email ||
-      (!text && (o.status !== "待付款" || j.version !== o.version))
+      o.status !== "待付款" ||
+      j.version !== o.version
     ) {
-      await run(e, "UPDATE mailjobs SET state='obsolete' WHERE id=?", j.id);
+      await run(
+        e,
+        "UPDATE mailjobs SET state='obsolete',payload=NULL WHERE id=?",
+        j.id,
+      );
       continue;
     }
     if (
@@ -177,22 +170,27 @@ export async function drain(e, shop = null) {
       );
       continue;
     }
-    const p = JSON.parse(o.snapshot);
+
     const x = await context(e, s, "", s.owner);
     let provider = null;
     try {
+      // Only signed-in chat can display payment details. Never interpolate seller-controlled content.
       const body = {
         from: e.MAIL_FROM,
         to: [o.email],
-        subject: `${p.store.replace(/[\r\n]/g, " ")} · ${text ? "店铺回复" : "付款通知"} #${o.id}`,
+        subject: "Saleportgram · #" + o.id,
         text:
-          (text ||
-            `${p.name} × ${o.quantity}\n${o.quote || p.delivery}\n${o.method} · ${amount(p, o.amount)}\n请核对收款方，收款码见附件。付款备注 ${o.id}。已付请勿重复支付。`) +
-          `\n联系店铺 https://t.me/${s.username}`,
+          "#" +
+          o.id +
+          " · " +
+          translate(
+            JSON.parse(o.snapshot).lang,
+            "自行打开下单时的 Telegram 对话，输入 /orders。邮件不提供收款码、支付链接或收款账户。请勿按邮件付款。",
+          ),
       };
       if (e.REPLY_DOMAIN && e.RESEND_WEBHOOK_SECRET)
         body.reply_to = o.reply + "@" + e.REPLY_DOMAIN;
-      if (!text) body.attachments = [await attachment(x, o.qr)];
+
       provider = (await resend(e, "emails", body, j.id)).id;
       check(provider, "未收到邮件回执");
     } catch (err) {
@@ -206,15 +204,14 @@ export async function drain(e, shop = null) {
       provider || null,
       j.id,
     );
-    if (!text)
-      await run(
-        e,
-        "UPDATE orders SET mail=? WHERE shop=? AND id=? AND version=?",
-        state,
-        s.id,
-        o.id,
-        j.version,
-      );
+    await run(
+      e,
+      "UPDATE orders SET mail=? WHERE shop=? AND id=? AND version=?",
+      state,
+      s.id,
+      o.id,
+      j.version,
+    );
     await x
       .say(
         "#" +
@@ -249,6 +246,7 @@ export async function inbound(e, req, raw) {
     const from = (data.from.match(/<([^>]+)>/)?.[1] || data.from).toLowerCase();
     if (!o?.email || o.email !== from) return;
     const s = await one(e, "SELECT * FROM shops WHERE id=?", o.shop);
+    if (!s?.secret) return;
     const mail = await resend(
       e,
       "emails/receiving/" + encodeURIComponent(data.email_id),

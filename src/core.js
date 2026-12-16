@@ -133,6 +133,7 @@ export const mailOn = (e) => !!(e.RESEND_API_KEY && e.MAIL_FROM);
 export function validate(p, publish) {
   let out = {};
   for (const field of [
+    "payee",
     "store",
     "name",
     "description",
@@ -169,6 +170,16 @@ export function validate(p, publish) {
     "仅支持 JPEG 图片",
   );
   if (!publish) return out;
+  if (out.category !== "digital")
+    check(
+      out.payee && !/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(out.payee),
+      "请填写收款账户显示名",
+    );
+  for (const k of ["name", "store"])
+    check(
+      !/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(out[k]),
+      "名称不能包含控制字符",
+    );
   for (const k of [
     "store",
     "name",

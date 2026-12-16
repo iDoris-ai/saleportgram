@@ -22,14 +22,15 @@ INSERT INTO sessions VALUES ('${await hash(session)}','${shop}','link',unixepoch
   });
   page.setDefaultTimeout(7000);
   page.on("pageerror", (e) => console.error(e.message));
-  await page.goto(origin);
+  await page.goto(origin + "/saleportgram");
   const cover = await page.locator(".poster").screenshot();
   await page.goto("about:blank");
-  await page.goto(origin + "/#login=" + session);
+  await page.goto(origin + "/saleportgram#login=" + session);
   await page.locator("#desk").waitFor();
   for (const [key, value] of Object.entries({
     name: "夏日橙光 · 鲜花束",
     unit: "束",
+    payee: "小满花店",
     description: "橙色非洲菊搭配季节绿叶。含手写卡片与礼品包装，可自选祝福语。",
     price: "128",
     question: "希望哪天自取？",

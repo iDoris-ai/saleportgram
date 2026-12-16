@@ -673,3 +673,76 @@ dialog .primary {
     font-size: 12px;
   }
 }
+#lang {
+  width: auto;
+  max-width: 118px;
+  padding: 7px;
+  color: var(--ink);
+  background: white;
+}
+.lead {
+  color: var(--ink);
+}
+.safety {
+  display: inline-block;
+  margin: 10px 0;
+}
+#disconnect {
+  color: #a3312c;
+}
+html:not(:lang(zh)) h1 {
+  font-size: clamp(32px, 3.55vw, 52px);
+  letter-spacing: -0.04em;
+}
+:lang(th) {
+  letter-spacing: normal;
+}
+nav,
+nav .row,
+.tools,
+.stageFoot,
+.profile,
+footer,
+.preview .row {
+  flex-wrap: wrap;
+}
+nav {
+  height: auto;
+  min-height: 78px;
+  padding: 12px 0;
+}
+button,
+.primary,
+label {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 680px) {
+  nav .row {
+    gap: 8px;
+    flex: 1;
+    justify-content: flex-end;
+  }
+  nav .outline {
+    white-space: normal;
+  }
+  #lang {
+    font-size: 13px;
+    width: 95px;
+  }
+  nav .brand {
+    font-size: 16px;
+    gap: 5px;
+  }
+  .tools > * {
+    flex: auto;
+  }
+  .stageTop {
+    flex-wrap: wrap;
+  }
+  .row.wrap {
+    justify-content: start;
+  }
+  .tools {
+    position: static;
+  }
+}

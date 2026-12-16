@@ -11,7 +11,8 @@
     "check": "wrangler deploy --dry-run",
     "test:browser": "node test/browser.mjs",
     "test:storefront": "node test/storefront.mjs",
-    "format": "prettier --write src public/*.js public/*.html public/*.css test package.json wrangler.jsonc"
+    "format": "prettier --write src public/*.js public/*.html public/*.css test package.json wrangler.jsonc",
+    "test:languages": "node test/languages.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261211.1",
@@ -25,5 +26,6 @@
   },
   "engines": {
     "node": ">=24"
-  }
+  },
+  "license": "Apache-2.0"
 }

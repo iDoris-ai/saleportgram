@@ -1,3 +1,4 @@
+import { normalize, translate } from "../public/words.js";
 import {
   btn,
   key,
@@ -32,7 +33,7 @@ import {
   open,
   telegram,
 } from "./core.js";
-import { verifyEmail, sendMail } from "./email.js";
+import { verifyEmail } from "./email.js";
 async function callback(x, data, st) {
   if (data === "ready" && x.owner) {
     await run(
@@ -75,8 +76,8 @@ async function callback(x, data, st) {
     return x.say(
       ok
         ? action === "enable"
-          ? "已启用自动发送。"
-          : "已停用自动发送。"
+          ? "已启用自动提醒。"
+          : "已停用自动提醒。"
         : "商品已变化，请重新设置。",
     );
   }
@@ -94,7 +95,7 @@ async function callback(x, data, st) {
   if (!active(o)) return x.say("订单已结束。");
   if (op === "say") {
     await state(x, { op, id });
-    return x.say(tag(o) + " · 请输入要转达的消息。");
+    return x.say(tag(o) + " · " + x.t("请输入要转达的消息。"));
   }
   if (
     op === "cancel" &&
@@ -108,6 +109,40 @@ async function callback(x, data, st) {
     return;
   }
   if (x.owner) return operator(x, o, op);
+  if (
+    op === "verifyqr" &&
+    o.status === "待付款" &&
+    cash(o) &&
+    o.qr &&
+    JSON.parse(o.snapshot).payee
+  ) {
+    return card(
+      x,
+      o,
+      x.me,
+      o.method +
+        " · " +
+        translate(
+          JSON.parse(o.snapshot).lang,
+          "只用本次查到的码。已付款切勿重付。",
+        ),
+      o.qr,
+    );
+  }
+  if (
+    op === "mismatch" &&
+    (o.status === "待付款" || (o.sent && o.status === "待发送确认"))
+  ) {
+    const next = await change(x, o, "付款暂停", { qr: null });
+    if (next)
+      await both(
+        x,
+        next,
+        "请勿付款。请通过原有可信联系方式确认，已扣款请立即联系支付机构。",
+        "买家报告收款信息不符。已停止本单发码，请核查流水与收款设置。",
+      );
+    return;
+  }
   if (op === "email" && askMail(x, o)) {
     await state(x, { op, id, v });
     return x.say(
@@ -155,7 +190,7 @@ async function message(x, st, m, t) {
     ));
   if (ref && !target) return x.say("无法关联原消息，请从 /orders 选择订单。");
   if (!ref && x.owner && st?.op === "enable")
-    return x.say("请先确认自动发送预览，或发送 /cancel。");
+    return x.say("请先确认自动提醒预览，或发送 /cancel。");
   if (!ref && x.owner && st?.op === "auto") {
     if (!photo || !caption || caption.length > 30)
       return x.say("请发收款码图片并在说明中填写支付方式。");
@@ -199,6 +234,8 @@ async function message(x, st, m, t) {
     }
   }
   if (x.owner && photo) {
+    if (st?.op !== "qr" || st.id !== o.id || st.v !== o.version)
+      return x.say("图片未发送。请从 /orders 选择订单，点击上传或更换收款码。");
     if (
       !cash(o) ||
       !["待发付款通知", "待发送确认", "待付款"].includes(o.status)
@@ -230,21 +267,15 @@ async function message(x, st, m, t) {
     }
     return;
   }
-  if (!ref && x.owner && st?.op === "mailreply")
-    return x.say("请确认上方的邮件预览，或发送 /cancel。");
   if (!ref && x.owner && st?.op === "qr") return x.say("请发收款码照片。");
   if (!t && !photo) return x.say("请使用文字或照片。");
-  if (target?.channel === "email" && x.owner) {
-    await state(x, { op: "mailreply", id: o.id, v: o.version, text: t });
-    return x.say(tag(o) + " · 发送邮件至 " + o.email + "\n" + t, [
-      [btn("确认邮件回复", key(o, "replymail"))],
-    ]);
-  }
   await deliver(
     x,
     x.owner ? o.person : x.s.owner,
     tag(o) +
-      (x.owner ? " · 店铺回复\n" : " · 客户留言\n") +
+      (x.owner
+        ? " · " + translate(JSON.parse(o.snapshot).lang, "店铺回复") + "\n"
+        : " · 客户留言\n") +
       (t || caption || "客户图片"),
     controls(x, o, !x.owner),
     o,
@@ -257,7 +288,8 @@ export async function context(e, s, origin, me) {
   const token = await open(e, s.id, s.secret);
   const tg = (method, args) => telegram(e, token, method, args);
   const x = { e, s, origin, me, owner: s.owner === me, tg, token };
-  x.say = (...args) => deliver(x, me, ...args);
+  x.t = (value) => translate(x.lang, value);
+  x.say = (text, ...args) => deliver(x, me, x.t(text), ...args);
   return x;
 }
 export async function handle(e, s, origin, u) {
@@ -299,37 +331,35 @@ export async function handle(e, s, origin, u) {
   if (!cb && x.owner && t === "/manage") {
     const link = await session(e, s.id, "link", 300);
     return x.say("管理链接仅限本人使用，五分钟内有效。", [
-      [{ text: "管理店铺", url: origin + "/#login=" + link }],
+      [{ text: "管理店铺", url: origin + "/saleportgram#login=" + link }],
     ]);
   }
   if (!s.ready && !(x.owner && cb?.data === "ready"))
     return x.say("店铺筹备中。");
   const row = await one(
     e,
-    "SELECT state FROM chats WHERE shop=? AND person=?",
+    "SELECT state,lang FROM chats WHERE shop=? AND person=?",
     s.id,
     me,
   );
   const st = JSON.parse(row?.state || "null");
-  if (cb) {
-    if (
-      x.owner &&
-      cb.data === `replymail:${st?.id}:${st?.v}` &&
-      st?.op === "mailreply"
-    ) {
-      const o = await getOrder(x, st.id);
-      if (o?.version !== st.v || !o.email) return x.say("回复已失效。");
-      const claimed = await run(
+  const match =
+    !cb &&
+    /^\/start ([pq])_([a-f0-9]{16})_(\d+)(?:_(en|th|es|de|fr))?$/.exec(t);
+  if (!x.owner) {
+    x.lang = normalize(
+      match ? match[4] : row?.lang || from.language_code?.split("-")[0],
+    );
+    if (match)
+      await run(
         e,
-        "UPDATE chats SET state=NULL WHERE shop=? AND person=? AND state=?",
+        "INSERT INTO chats(shop,person,lang) VALUES(?,?,?) ON CONFLICT(shop,person) DO UPDATE SET lang=excluded.lang",
         s.id,
         me,
-        row.state,
+        x.lang,
       );
-      if (!claimed) return;
-      await sendMail(x, o, st.text);
-      return x.say("邮件回复已排队。");
-    }
+  }
+  if (cb) {
     return callback(x, cb.data || "", st);
   }
   if (t === "/orders") {
@@ -347,7 +377,7 @@ export async function handle(e, s, origin, u) {
   }
   if (t.startsWith("/start") || t === "/cancel" || t === "/help") {
     await state(x, null);
-    const match = /^\/start ([pq])_([a-f0-9]{16})_(\d+)$/.exec(t);
+
     return match ? show(x, ...match.slice(1)) : catalog(x);
   }
   return message(x, st, m, t);

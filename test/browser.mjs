@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-const url = process.env.BASE_URL || "http://localhost:18941";
+const url = process.env.BASE_URL || "http://localhost:18941/saleportgram";
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), "saleportgram-"));
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
