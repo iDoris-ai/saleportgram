@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "saleportgram",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "saleportgram",
+      "database_id": "0d6b4b7a-3519-4d01-8f42-a7537bdc2583",
+    },
+  ],
+  "triggers": { "crons": ["*/5 * * * *"] },
+}

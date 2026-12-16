@@ -1,0 +1,29 @@
+{
+  "name": "saleportgram",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 18941",
+    "test": "node --test test/*.test.js",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "db:remote": "wrangler d1 migrations apply DB --remote",
+    "deploy": "wrangler deploy",
+    "check": "wrangler deploy --dry-run",
+    "test:browser": "node test/browser.mjs",
+    "test:storefront": "node test/storefront.mjs",
+    "format": "prettier --write src public/*.js public/*.html public/*.css test package.json wrangler.jsonc"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261211.1",
+    "playwright": "^1.66.0",
+    "prettier": "^3.10.3",
+    "wrangler": "^4.173.1"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "standardwebhooks": "^1.4.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

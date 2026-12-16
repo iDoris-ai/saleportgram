@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Saleportgram · Telegram 接单工作台</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="icon" href="/mark.svg" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="/" class="brand"><img src="/mark.svg" alt="" />Saleportgram</a>
+        <div class="row">
+          <button class="plain" id="guide">使用指南 ↗</button
+          ><button id="session" class="outline">管理已有店铺</button>
+        </div>
+      </nav>
+    </header>
+    <main id="start">
+      <section class="intro">
+        <div class="eyebrow"><i></i> TELEGRAM BOT HOSTING</div>
+        <h1>让你的 Telegram<br />机器人<span>开始接单。</span></h1>
+        <p>
+          连接自己的 Bot，发布商品页。在 Telegram 里和客户沟通、报价、确认收款。
+        </p>
+        <form id="connect">
+          <div class="row">
+            <label for="token">Bot Token</label
+            ><button class="link" id="help" type="button">如何获取？</button>
+          </div>
+          <div class="secret">
+            <input
+              type="password"
+              placeholder="粘贴 BotFather 提供的 Token"
+              id="token"
+              required
+              autocomplete="off"
+              maxlength="110"
+            /><button type="button" id="reveal" class="plain">显示</button>
+          </div>
+          <small
+            >Token 加密存储，仅用于托管你的
+            Bot。请使用未接入其他服务的机器人。</small
+          >
+          <button class="primary" id="launch">启动托管 <span>→</span></button>
+        </form>
+        <div id="binding" hidden>
+          <h2>绑定接单账号</h2>
+          <p id="hint"></p>
+          <a id="bind" target="_blank" rel="noreferrer" class="primary"
+            >打开 Telegram 绑定 ↗</a
+          ><button id="renew" class="link">重新生成链接</button
+          ><button id="confirm" class="primary" hidden>
+            核对一致，发送测试单
+          </button>
+        </div>
+        <button id="demo" class="plain">
+          暂时没有 Token？<b> 试用商品编辑器 →</b>
+        </button>
+      </section>
+      <aside class="stage">
+        <div class="stageTop">
+          <span>订单预览</span><span>01 &nbsp; / &nbsp; 03</span>
+        </div>
+        <div class="window">
+          <div class="profile">
+            <div class="avatar">✳</div>
+            <div>小满花店 <small>机器人</small></div>
+            <span>•••</span>
+          </div>
+          <div class="chat">
+            <div class="message">
+              <div class="poster">
+                <div class="leaf"></div>
+                <div class="stem"></div>
+                <div class="flower"><i></i><i></i><i></i><i></i></div>
+                <em>FLORA<br />STUDIO</em>
+              </div>
+              <strong>夏日橙光 · 鲜花束</strong>
+              <p>橙色非洲菊搭配季节绿叶，门店自取。</p>
+              <b>¥ 128.00</b><time>10:24</time>
+            </div>
+            <div class="fakeButton">提交需求，等客服确认</div>
+            <div class="bubble">周六下午可以取花吗？ <time>10:25 ✓✓</time></div>
+          </div>
+        </div>
+        <div class="stageFoot">
+          <strong>商品展示</strong>
+          <div class="row">
+            <button id="prev" aria-label="上一步">←</button
+            ><button id="next" aria-label="下一步">→</button>
+          </div>
+        </div>
+      </aside>
+    </main>
+    <main id="desk" hidden>
+      <div class="row wrap">
+        <div>
+          <div class="eyebrow" id="account"></div>
+          <h2 id="title">商品管理</h2>
+          <small id="status"></small>
+        </div>
+        <div class="row wrap">
+          <button id="orders" class="outline">订单记录</button
+          ><button id="pause" class="outline">暂停接单</button
+          ><button id="rotate" class="outline">更换 Token</button>
+        </div>
+      </div>
+      <div class="workspace">
+        <section class="editor">
+          <div class="row">
+            <select id="products" aria-label="选择商品"></select
+            ><button class="outline" id="add">＋ 新建</button>
+          </div>
+          <form id="product">
+            <h3>商品资料</h3>
+            <div class="fields">
+              <label
+                >店铺名称<input name="store" maxlength="80" required
+              /></label>
+              <label
+                >商品名称<input name="name" maxlength="80" required
+              /></label>
+              <label
+                >商品类别<select name="category">
+                  <option value="physical">实物商品</option>
+                  <option value="service">线下服务</option>
+                  <option value="digital">数字商品或服务 · 仅咨询</option>
+                </select></label
+              >
+              <label
+                >计价单位<input
+                  name="unit"
+                  placeholder="件、束、次…"
+                  maxlength="12"
+                  required
+              /></label>
+            </div>
+            <label
+              >商品说明<textarea
+                name="description"
+                rows="3"
+                required
+                maxlength="1200"
+                placeholder="规格、包含的内容、适合谁…"
+              ></textarea>
+            </label>
+            <label
+              >商品主图（可选）<input
+                type="file"
+                id="file"
+                accept="image/png,image/jpeg,image/webp" /></label
+            ><button type="button" class="link" id="clear">移除图片</button>
+            <h3>价格与接单</h3>
+            <div class="fields">
+              <label
+                >定价方式<select name="pricing">
+                  <option value="fixed">固定价</option>
+                  <option value="from">起步价</option>
+                  <option value="ask">询价</option>
+                </select></label
+              >
+              <label
+                >币种<select name="currency">
+                  <option>CNY</option>
+                  <option>USD</option>
+                  <option>THB</option>
+                  <option>EUR</option>
+                  <option>HKD</option>
+                  <option>SGD</option>
+                  <option>GBP</option>
+                </select></label
+              >
+              <label
+                >单价<input
+                  type="number"
+                  name="price"
+                  placeholder="0.00"
+                  min="0.01"
+                  max="99999999.99"
+                  step=".01"
+                  required
+              /></label>
+              <label
+                >接单方式<select name="mode">
+                  <option value="review">下单后与客服确认</option>
+                  <option value="direct">直接下单</option>
+                </select></label
+              >
+            </div>
+            <small
+              >默认不限库存。需要商量运费、交期或规格时，选择客服确认。数字商品仅开放咨询。</small
+            >
+            <label
+              >下单时询问（可选）<input
+                name="question"
+                maxlength="180"
+                placeholder="希望哪天自取？"
+            /></label>
+            <label
+              >交付和额外费用<textarea
+                name="delivery"
+                required
+                maxlength="250"
+                rows="2"
+                placeholder="说明交付时间、地区、运费和税费"
+              ></textarea>
+            </label>
+            <label
+              >修改和售后<textarea
+                name="policy"
+                required
+                maxlength="250"
+                rows="2"
+                placeholder="如何申请修改、取消或售后？"
+              ></textarea>
+            </label>
+            <label
+              >公开联系方式（可选）<input
+                name="contact"
+                maxlength="80"
+                placeholder="客服时段或备用联系方式"
+            /></label>
+            <div class="tools">
+              <button class="outline" type="button" id="save">保存草稿</button
+              ><button class="primary" id="publish">发布商品 ↗</button>
+            </div>
+          </form>
+        </section>
+        <aside class="preview">
+          <div class="row"><b>实时预览</b><small id="revision"></small></div>
+          <div id="sample"></div>
+          <div class="row wrap" id="published" hidden>
+            <a class="outline" target="_blank" id="view">打开页面 ↗</a
+            ><button class="outline" id="copy">复制链接</button
+            ><button class="outline" id="download">下载 ZIP</button
+            ><button id="hide" class="plain">下架</button>
+          </div>
+          <p class="note" id="note"></p>
+        </aside>
+      </div>
+    </main>
+    <footer>
+      <span>Saleportgram</span
+      ><button class="plain" id="privacy">隐私与数据</button>
+    </footer>
+    <dialog id="modal">
+      <button class="close" aria-label="关闭">×</button>
+      <div id="content"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
