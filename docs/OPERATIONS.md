@@ -50,7 +50,7 @@ npm run db:remote
 npm run deploy -- --var "BUILD_SHA:$(git rev-parse HEAD)"
 ```
 
-全新环境先使用独立的 Worker 名称，将 `routes` 改成自己的域名或移除。按需修改 `src/index.js` 的目录首页主机名和 `src/page.js` 的安全说明域名。然后运行 `npx wrangler d1 create <新库名>`，替换配置中的库名和 ID，保留绑定名 `DB`。首次部署后用 `npx wrangler secret put MASTER_KEY` 从安全输入设置独立随机密钥，至少 32 字符。保留独立备份。密钥生效前不要开放真实接入。
+全新环境先使用独立的 Worker 名称，将 `routes` 改成自己的域名或移除。多域名部署请在 `src/admin.js` 的 `hosts` 里只保留同一服务的受控 HTTPS 域名。按需修改 `src/index.js` 的目录首页主机名和 `src/page.js` 的安全说明域名。然后运行 `npx wrangler d1 create <新库名>`，替换配置中的库名和 ID，保留绑定名 `DB`。首次部署后用 `npx wrangler secret put MASTER_KEY` 从安全输入设置独立随机密钥，至少 32 字符。保留独立备份。密钥生效前不要开放真实接入。
 
 ```sh
 curl -fsS https://bots.idoris.ai/healthz
@@ -89,6 +89,10 @@ npx wrangler secret put RESEND_WEBHOOK_SECRET
 ```
 
 `REPLY_DOMAIN` 是收信域名，不含 @。Webhook 密钥用于校验回调签名。销售通过 Telegram 回复。邮件来源不作为身份凭证。收信附件只提示运营人员到 Resend 后台检查。回信和付款截图都不能确认到账。
+
+## 旧版升级检查
+
+检查在途订单的 `snapshot.payee` 和已发布商品的 `live.payee`。旧数据缺少收款方时禁用查码，联系店主核清原交易后补填并重新发布。切勿直接篡改历史订单或要求买家再次付款。买家在待核款时发现误报可暂停本单，双方核查后由商家关闭。
 
 ## 值班与恢复
 

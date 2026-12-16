@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { unzipSync } from "fflate";
+import { drain } from "../src/email.js";
+import { normalize } from "../public/words.js";
 import app from "../src/index.js";
 import { Webhook } from "standardwebhooks";
 import { money, open, seal } from "../src/core.js";
@@ -22,7 +24,7 @@ const sample = {
   unit: "束",
   mode: "review",
 };
-function setup() {
+function setup(originURL = origin) {
   const db = new DatabaseSync(":memory:");
   for (const file of readdirSync("migrations").sort())
     db.exec(readFileSync("migrations/" + file, "utf8"));
@@ -82,11 +84,11 @@ function setup() {
   async function request(path, body, key = session, extra = {}) {
     const tasks = [];
     const r = await app.fetch(
-      new Request(origin + path, {
+      new Request(originURL + path, {
         method: body ? "POST" : "GET",
         body: body && JSON.stringify(body),
         headers: {
-          Origin: origin,
+          Origin: originURL,
           Authorization: "Bearer " + key,
           "Content-Type": "application/json",
           ...extra,
@@ -440,7 +442,9 @@ test("更换收款码后旧操作失效，收款人不符会暂停订单，不�
   assert.equal(x.last(222).photo, undefined);
   assert.equal((await x.api("list")).orders[0].status, "付款暂停");
   await x.press(111, "核查后关闭");
+  x.db.exec("UPDATE orders SET qr='legacy'");
   await x.press(111, "确认已解决");
+  assert.equal(x.db.prepare("SELECT qr FROM orders").get().qr, null);
   assert.equal((await x.api("list")).orders[0].status, "已取消");
 });
 test("解除托管清除在线凭证、会话和在售页，恢复连接不变更接单人", async () => {
@@ -512,4 +516,128 @@ test("英语商品页下单后，商家仍用中文接单，买家可核对、�
   await x.press(222, "Mismatch");
   assert.match(x.last(222).text, /Do not pay/);
   assert.match(x.last(111).text, /买家报告/);
+});
+test("付款误报后可暂停，商家无法接收时买家仍看到停止付款警告", async () => {
+  const x = setup();
+  await x.init();
+  const p = await x.api("publish", { product: { ...sample, mode: "direct" } });
+  await x.tg(222, "/start p_" + p.id + "_1_en");
+  await x.press(222, "Choose quantity");
+  await x.tg(222, "1");
+  await x.press(222, "Confirm");
+  await x.press(111, "上传收款码");
+  await x.tg(111, { photo: [{ file_id: "code" }], caption: "Wallet" });
+  await x.press(111, "确认发送");
+  await x.press(222, "I have paid");
+  const send = x.env.transport;
+  x.env.transport = (url, opts) =>
+    JSON.parse(opts.body).chat_id === "111"
+      ? Response.json({ ok: false, error_code: 403 })
+      : send(url, opts);
+  await x.press(222, "Mistake");
+  assert.match(x.last(222).text, /Do not pay/);
+  assert.match(x.last(222).text, /Seller unreachable/);
+  assert.doesNotMatch(x.last(222).text, /核款|请勿/);
+  assert.equal(
+    x.db.prepare("SELECT status FROM orders").get().status,
+    "付款暂停",
+  );
+});
+test("只删除同一服务的回调，Token 已撤销时也可解除本地托管", async () => {
+  for (const kind of ["alias", "other", "revoked"]) {
+    const x = setup("https://bots.idoris.ai");
+    await x.init();
+    const send = x.env.transport;
+    let deleted = false;
+    x.env.transport = (url, opts) => {
+      if (url.endsWith("/getWebhookInfo")) {
+        const recorded = x
+          .hook()
+          .url.replace(
+            "bots.idoris.ai",
+            kind === "alias"
+              ? "saleportgram.jhfnetboy.workers.dev"
+              : "example.org",
+          );
+        return Response.json(
+          kind === "revoked"
+            ? { ok: false, error_code: 401 }
+            : { ok: true, result: { url: recorded } },
+        );
+      }
+      if (url.endsWith("/deleteWebhook")) deleted = true;
+      return send(url, opts);
+    };
+    await x.api("disconnect", { username: "flowers_bot" });
+    assert.equal(deleted, kind === "alias");
+    assert.equal((await x.request("/api/status", {})).status, 401);
+  }
+});
+test("恢复连接时串行登记同一 Bot 回调，旧接单人仍能取得管理链接", async () => {
+  const x = setup();
+  await x.init();
+  await x.api("disconnect", { username: "flowers_bot" });
+  const send = x.env.transport;
+  let calls = 0;
+  x.env.transport = async (url, opts) => {
+    if (url.endsWith("/setWebhook")) {
+      calls++;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    return send(url, opts);
+  };
+  const r = await Promise.all(
+    [1, 2].map(() => x.request("/api/connect", { token: x.token })),
+  );
+  assert.equal(calls, 1);
+  assert.deepEqual(r.map((v) => v.status).sort(), [200, 429]);
+  await x.tg(111, "/manage");
+  assert.match(x.last(111).text, /管理链接/);
+});
+test("旧任务、过期版本和非待付款订单都不发信，旧快照缺失收款人不能继续查码", async () => {
+  assert.equal(normalize(["en"]), "zh");
+  const x = setup();
+  await x.init();
+  const p = await x.api("publish", { product: { ...sample, mode: "direct" } });
+  await x.order(p);
+  await x.press(111, "上传收款码");
+  await x.tg(111, { photo: [{ file_id: "code" }], caption: "Wallet" });
+  await x.press(111, "确认发送");
+  const cb = x.button(222, "核对收款方");
+  x.db.exec(
+    "UPDATE orders SET snapshot=json_remove(snapshot,'$.payee'),email='sample@example.test'",
+  );
+  await x.tg(222, { cb });
+  assert.equal(x.last(222).photo, undefined);
+  Object.assign(x.env, {
+    RESEND_API_KEY: "mock",
+    MAIL_FROM: "shop@example.test",
+  });
+  const o = x.db.prepare("SELECT * FROM orders").get();
+  for (const id of ["legacy", "version", "status"]) {
+    if (id === "status") x.db.exec("UPDATE orders SET status='付款暂停'");
+    x.db
+      .prepare(
+        "INSERT INTO mailjobs(id,shop,ticket,version,payload) VALUES(?,?,?,?,?)",
+      )
+      .run(
+        id,
+        o.shop,
+        o.id,
+        id === "version" ? o.version - 1 : o.version,
+        await seal(
+          x.env,
+          id,
+          JSON.stringify(
+            id === "legacy" ? { text: "old" } : { reminder: true },
+          ),
+        ),
+      );
+    await drain(x.env);
+    assert.equal(
+      x.db.prepare("SELECT state FROM mailjobs WHERE id=?").get(id).state,
+      "obsolete",
+    );
+  }
+  assert.equal(x.mails.length, 0);
 });

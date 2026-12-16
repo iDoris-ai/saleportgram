@@ -63,7 +63,10 @@ export function controls(x, o, owner) {
   } else {
     if (o.status === "待客户确认")
       rows.push([a("接受报价", "accept"), a("继续商量", "revise")]);
-    if (o.status === "待付款") rows.push([a("核对收款方并查看码", "verifyqr")]);
+    if (o.status === "待付款" && o.qr && JSON.parse(o.snapshot).payee)
+      rows.push([a("核对收款方并查看码", "verifyqr")]);
+    if (o.status === "待核款")
+      rows.push([a("误报或信息不符，暂停付款", "mismatch")]);
     if (o.status === "待付款" || (o.sent && o.status === "待发送确认"))
       rows.push([a("收款信息不符，暂停付款", "mismatch")]);
     if (o.status === "待付款" || (o.sent && o.status === "待发送确认"))
@@ -114,6 +117,12 @@ export async function card(x, o, to, note = "", photo = null) {
   const text = [
     header(o, lang),
     !owner && o.status === "待付款" ? paymentWarning(o) : null,
+    !owner && o.status === "付款暂停"
+      ? translate(
+          lang,
+          "请勿付款。请通过原有可信联系方式确认，已扣款请立即联系支付机构。",
+        )
+      : null,
     translate(lang, note),
     photo ? null : o.detail,
     photo ? null : o.quote,
@@ -130,7 +139,20 @@ export async function both(x, o, note = "", sellerNote = "") {
   } catch {
     failed = true;
   }
-  await card(x, o, o.person, failed ? "暂未联系到店铺，请稍后查询订单" : note);
+  const lang = JSON.parse(o.snapshot).lang;
+  await card(
+    x,
+    o,
+    o.person,
+    failed
+      ? [
+          translate(lang, note),
+          translate(lang, "暂未联系到店铺，请稍后查询订单"),
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : note,
+  );
 }
 export async function change(x, o, status, fields = {}) {
   const next = await one(
@@ -316,7 +338,7 @@ SELECT ?,?,?,?,?,?,?,?,?,?,?,? FROM products p JOIN shops s ON p.shop=s.id WHERE
     return x.say("已处理或商品已更新，请重新查看 /orders 或 /start。");
   await state(x, null);
   const o = await getOrder(x, id);
-  if (direct && item.auto && item.qr)
+  if (direct && item.auto && item.qr && p.payee)
     return payNotice(x, o, item.qr, item.method);
   return both(
     x,
@@ -327,6 +349,7 @@ SELECT ?,?,?,?,?,?,?,?,?,?,?,? FROM products p JOIN shops s ON p.shop=s.id WHERE
 }
 function paymentWarning(o) {
   const p = JSON.parse(o.snapshot);
+  if (!p.payee) return translate(p.lang, "付款资料不完整，请勿付款。");
   return (
     translate(p.lang, "商家声明收款方") +
     " · " +
@@ -339,6 +362,8 @@ function paymentWarning(o) {
   );
 }
 async function payNotice(x, o, qr, method) {
+  if (!["待发付款通知", "待发送确认"].includes(o.status))
+    return x.say("此操作已失效。");
   if (!cash(o) || !qr || !method || !JSON.parse(o.snapshot).payee)
     return x.say("付款资料不完整。");
   const next = await change(x, o, "待付款", { qr, method, sent: 1 });

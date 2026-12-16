@@ -7,7 +7,7 @@ export const languages = {
   de: "Deutsch",
 };
 export const normalize = (value) =>
-  Object.hasOwn(languages, value) ? value : "zh";
+  typeof value === "string" && Object.hasOwn(languages, value) ? value : "zh";
 const entries = new Map();
 export function translate(lang, value) {
   const i = Object.keys(languages).indexOf(normalize(lang));
@@ -309,4 +309,33 @@ Token 无效，请检查 BotFather 提供的密钥|Invalid token. Check BotFathe
 请填写有效的价格，最多两位小数|Enter a price with up to two decimals.|ใส่ราคาไม่เกินสองตำแหน่งทศนิยม|Prix à deux décimales maximum.|Precio con dos decimales como máximo.|Preis mit höchstens zwei Nachkommastellen eingeben.
 商品版本已变化，请重新载入|Product changed. Reload.|สินค้าเปลี่ยน โปรดรีโหลด|Produit modifié. Rechargez.|Producto modificado. Recarga.|Produkt geändert. Neu laden.
 旧码截图仍可能收款。不要用旧图，暂停订单也无法撤回已转出的款项。|Saved QR images may still work. Never pay from old images. Pausing cannot reverse a transfer.|QR ที่บันทึกไว้อาจยังใช้ได้ อย่าใช้ภาพเก่า การระงับไม่ย้อนการโอน|Un ancien QR peut encore fonctionner. Ne le réutilisez pas. La suspension n’annule pas un virement.|Un QR guardado puede seguir activo. No uses capturas anteriores. La pausa no revierte transferencias.|Gespeicherte QR-Codes können gültig bleiben. Alte Bilder nicht nutzen. Pausieren macht Überweisungen nicht rückgängig.
+`);
+add(`
+暂未联系到店铺，请稍后查询订单|Seller unreachable. Check the order later.|ติดต่อร้านไม่ได้ โปรดตรวจออเดอร์ภายหลัง|Vendeur injoignable. Vérifiez la commande plus tard.|Tienda no disponible. Revisa el pedido luego.|Shop nicht erreichbar. Bestellung später prüfen.
+误报或信息不符，暂停付款|Mistake or mismatch · Pause payment|แจ้งผิดหรือข้อมูลไม่ตรง หยุดจ่าย|Erreur ou écart · Suspendre|Error o diferencia · Pausar pago|Fehler oder Abweichung · Zahlung stoppen
+付款资料不完整，请勿付款。|Missing payment details. Do not pay.|ข้อมูลไม่ครบ อย่าจ่าย|Informations incomplètes. Ne payez pas.|Faltan datos. No pagues.|Daten unvollständig. Nicht zahlen.
+付款资料不完整。|Payment details incomplete.|ข้อมูลชำระเงินไม่ครบ|Données de paiement incomplètes.|Datos de pago incompletos.|Zahlungsdaten unvollständig.
+店铺暂停接单，已有订单可发送 /orders 查看。|Orders paused. Use /orders for existing orders.|ร้านหยุดรับชั่วคราว ดูออเดอร์เดิมด้วย /orders|Commandes suspendues. Consultez /orders.|Pedidos pausados. Consulta /orders.|Bestellpause. Bestehende Bestellungen mit /orders prüfen.
+欢迎，选择商品了解详情。|Choose a product to see details.|เลือกสินค้าเพื่อดูรายละเอียด|Choisissez un produit.|Elige un producto.|Produkt auswählen.
+店铺筹备中，请稍后再来。|Shop not open yet. Try later.|ร้านยังไม่เปิด โปรดลองใหม่|Boutique en préparation. Revenez plus tard.|Tienda en preparación. Vuelve más tarde.|Shop noch nicht geöffnet. Später versuchen.
+店铺筹备中。|Shop not open yet.|ร้านยังไม่เปิด|Boutique en préparation.|Tienda en preparación.|Shop noch nicht geöffnet.
+找不到此订单。|Order not found.|ไม่พบออเดอร์|Commande introuvable.|Pedido no encontrado.|Bestellung nicht gefunden.
+订单已结束。|Order closed.|ปิดออเดอร์แล้ว|Commande close.|Pedido cerrado.|Bestellung geschlossen.
+无效操作。|Action unavailable.|ทำรายการไม่ได้|Action indisponible.|Acción no disponible.|Aktion nicht verfügbar.
+数量应为 1 至 999 的整数。|Enter a whole number between 1 and 999.|ป้อนจำนวนเต็ม 1 ถึง 999|Nombre entier de 1 à 999 requis.|Introduce un entero de 1 a 999.|Ganze Zahl von 1 bis 999 eingeben.
+订单有更新，请用 /orders 查看最新状态。|Order changed. Check /orders.|ออเดอร์เปลี่ยนแล้ว ดู /orders|Commande modifiée. Consultez /orders.|Pedido actualizado. Usa /orders.|Bestellung aktualisiert. /orders prüfen.
+订单已更新，请从 /orders 查看。|Order updated. Check /orders.|อัปเดตแล้ว ดู /orders|Commande actualisée. Voir /orders.|Pedido actualizado. Revisa /orders.|Bestellung aktualisiert. /orders prüfen.
+订单已更新，请重新操作。|Order changed. Try again.|ออเดอร์เปลี่ยน ลองใหม่|Commande modifiée. Réessayez.|Pedido actualizado. Inténtalo de nuevo.|Bestellung geändert. Erneut versuchen.
+本次提交已失效，发送 /orders 查看订单。|Submission expired. Check /orders.|หมดเวลาแล้ว ตรวจ /orders|Envoi expiré. Voir /orders.|Envío caducado. Consulta /orders.|Aktion abgelaufen. /orders prüfen.
+已处理或商品已更新，请重新查看 /orders 或 /start。|Already processed or product updated. Check /orders or /start.|ดำเนินการแล้วหรือสินค้าเปลี่ยน ดู /orders หรือ /start|Déjà traité ou produit modifié. Voir /orders ou /start.|Procesado o producto modificado. Usa /orders o /start.|Schon bearbeitet oder Produkt geändert. /orders oder /start prüfen.
+请先从 /start 选商品，或用 /orders 选择需要回复的订单。|Choose a product with /start or an order with /orders.|เลือกสินค้าด้วย /start หรือออเดอร์ด้วย /orders|Choisissez un produit avec /start ou une commande avec /orders.|Elige un producto con /start o un pedido con /orders.|Produkt über /start oder Bestellung über /orders wählen.
+无法关联原消息，请从 /orders 选择订单。|Choose the order from /orders to reply.|เลือกจาก /orders เพื่อตอบ|Choisissez la commande dans /orders.|Elige el pedido en /orders.|Bestellung unter /orders wählen.
+请使用文字或照片。|Send text or a photo.|ส่งข้อความหรือรูป|Envoyez du texte ou une photo.|Envía texto o foto.|Text oder Foto senden.
+请输入邮箱或验证码，不要引用消息。发送 /cancel 可退出。|Send the email or code without quoting. Exit with /cancel.|ส่งอีเมลหรือรหัสโดยไม่อ้างข้อความ ออกด้วย /cancel|Envoyez l’adresse ou le code sans citation. Quittez avec /cancel.|Envía correo o código sin citar. Sal con /cancel.|E-Mail oder Code ohne Zitat senden. Abbruch mit /cancel.
+请检查邮箱地址。|Check your email address.|ตรวจอีเมล|Vérifiez l’adresse.|Verifica tu dirección.|E-Mail-Adresse prüfen.
+验证码不正确或已过期。|Code invalid or expired.|รหัสผิดหรือหมดอายุ|Code incorrect ou expiré.|Código incorrecto o caducado.|Code falsch oder abgelaufen.
+邮件服务未启用。|Email disabled.|ปิดอีเมลอยู่|E-mail désactivé.|Correo desactivado.|E-Mail deaktiviert.
+验证邮件暂不可用，请换一个地址。|Try a different email address.|ลองอีเมลอื่น|Essayez une autre adresse.|Prueba otra dirección.|Andere Adresse versuchen.
+验证邮件未发出，请稍后再试。|Verification failed. Try later.|ส่งอีเมลไม่สำเร็จ ลองใหม่ภายหลัง|Échec de l’envoi. Réessayez plus tard.|Envío fallido. Inténtalo luego.|Versand fehlgeschlagen. Später versuchen.
+已解除后续订单的邮箱授权。|Email reminders disabled for future orders.|ปิดอีเมลสำหรับออเดอร์ถัดไปแล้ว|Rappels désactivés pour les prochaines commandes.|Avisos desactivados para próximos pedidos.|E-Mail für künftige Bestellungen deaktiviert.
 `);
