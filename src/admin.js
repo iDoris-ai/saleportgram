@@ -260,34 +260,36 @@ export async function admin(e, action, key, b, origin, ip) {
   }
   if (action === "bind" && !s.owner)
     return json({ link: await bindLink(e, s.id, s.username) });
-  if (action === "confirm" && !s.ready) {
-    if (!s.owner) {
-      check(
-        s.candidate && s.code === b.code && s.expires > now(),
-        "核对码已过期，请重新绑定",
-      );
-      check(
-        await run(
-          e,
-          "UPDATE shops SET owner=candidate,code=NULL,link=NULL WHERE id=? AND candidate=? AND code=? AND owner IS NULL",
-          s.id,
-          s.candidate,
-          s.code,
-        ),
-        "请刷新状态",
-      );
-    }
-    await telegram(e, await open(e, s.id, s.secret), "sendMessage", {
-      chat_id: s.owner || s.candidate,
-      text: "Saleportgram · 试收订单\n这是一条测试消息，不会实际收款。确认后回到网页发布首件商品。",
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: "已收到，完成绑定", callback_data: "ready" }],
-        ],
-      },
+  if (action === "confirm" && !s.ready)
+    return withBotLock(e, s.bot, async () => {
+      if (!s.owner) {
+        check(
+          s.candidate && s.code === b.code && s.expires > now(),
+          "核对码已过期，请重新绑定",
+        );
+        check(
+          await run(
+            e,
+            "UPDATE shops SET owner=candidate,code=NULL,link=NULL WHERE id=? AND candidate=? AND code=? AND owner IS NULL AND secret=?",
+            s.id,
+            s.candidate,
+            s.code,
+            s.secret,
+          ),
+          "请刷新状态",
+        );
+      }
+      await telegram(e, await open(e, s.id, s.secret), "sendMessage", {
+        chat_id: s.owner || s.candidate,
+        text: "Saleportgram · 试收订单\n这是一条测试消息，不会实际收款。确认后回到网页发布首件商品。",
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "已收到，完成绑定", callback_data: "ready" }],
+          ],
+        },
+      });
+      return json({ ok: true });
     });
-    return json({ ok: true });
-  }
   check(s.ready, "请先完成绑定", 403);
   if (s.kind === "setup")
     await run(

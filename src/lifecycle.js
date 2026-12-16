@@ -37,6 +37,14 @@ const header = (o, lang) =>
   `${tag(o)} · ${translate(lang, o.status)}\n${JSON.parse(o.snapshot).name} × ${o.quantity} · ${translate(lang, amount(JSON.parse(o.snapshot), o.amount))}`;
 export const cash = (o) =>
   JSON.parse(o.snapshot).category !== "digital" && o.amount > 0;
+const canCredit = (o) =>
+  cash(o) &&
+  (["待付款", "待核款"].includes(o.status) ||
+    (o.status === "付款暂停" && o.sent === 1));
+const needsPayee = (o) =>
+  cash(o) &&
+  !JSON.parse(o.snapshot).payee &&
+  ["待付款", "待发送确认", "待发付款通知", "待核款"].includes(o.status);
 export const askMail = (x, o) =>
   mailOn(x.e) &&
   !o.email &&
@@ -50,12 +58,13 @@ export function controls(x, o, owner) {
     if (["待客服确认", "待客户确认"].includes(o.status))
       rows.push([a("发报价", "quote")]);
     if (o.status === "付款暂停") rows.push([a("核查后关闭此单", "resolve")]);
-    if (o.status === "待发付款通知") rows.push([a("上传收款码", "qr")]);
-    if (o.status === "待发送确认")
+    if (needsPayee(o)) rows.push([a("缺少收款方，暂停核查", "hold")]);
+    else if (o.status === "待发付款通知") rows.push([a("上传收款码", "qr")]);
+    if (!needsPayee(o) && o.status === "待发送确认")
       rows.push([a("预览收款码", "preview"), a("换码", "qr")]);
-    if (["待付款", "待核款"].includes(o.status))
-      rows.push([a("已到账", "paid")]);
-    if (o.status === "待付款") rows.push([a("更换收款码", "qr")]);
+    if (canCredit(o)) rows.push([a("已到账", "paid")]);
+    if (!needsPayee(o) && o.status === "待付款")
+      rows.push([a("更换收款码", "qr")]);
     if (o.status === "待交付") rows.push([a("完成交付", "finish")]);
     if (o.status === "咨询") rows.push([a("结束咨询", "close")]);
     if (o.mail === "failed" && o.status === "待付款")
@@ -405,9 +414,19 @@ export async function showOrders(x, page = 0) {
   return x.say(rows.length ? "选择订单查看详情" : "暂无订单", buttons);
 }
 export async function operator(x, o, op) {
+  if (needsPayee(o)) {
+    if (op === "hold") {
+      const next = await change(x, o, "付款暂停", { qr: null });
+      if (next)
+        await both(x, next, "", "请核实旧单流水，已收款请核款并继续交付。");
+      return;
+    }
+    if (["qr", "preview", "send", "resend"].includes(op))
+      return card(x, o, x.me, "没有收款方记录，请暂停核查。");
+  }
   if (op === "resolve" && o.status === "付款暂停") {
     return x.say(
-      "先核对是否已扣款，已扣款请联系支付机构处理。仅在双方已解决后关闭。",
+      "先核对是否已扣款。已收款且要交付时，请返回订单点「已到账」。关闭会取消订单，不会退款，仅在双方已解决后关闭。",
       [[btn("确认已解决并关闭", key(o, "resolved"))]],
     );
   }
@@ -416,7 +435,7 @@ export async function operator(x, o, op) {
     if (next) await both(x, next, "原订单已关闭，勿使用原收款码。");
     return;
   }
-  if (op === "paid" && ["待付款", "待核款"].includes(o.status)) {
+  if (op === "paid" && canCredit(o)) {
     const nonce = uid(12);
     if (
       !(await run(
@@ -431,7 +450,11 @@ export async function operator(x, o, op) {
     )
       return x.say("订单已更新。");
     return x.say(
-      header(o) + "\n请先查看商家实际收款流水，截图不能作为到账依据。",
+      header(o) +
+        "\n请先查看商家实际收款流水，截图不能作为到账依据。" +
+        (o.status === "付款暂停"
+          ? "本单曾暂停，请先与买家核实款项归属，再确认交付。"
+          : ""),
       [
         [
           btn(
@@ -446,8 +469,7 @@ export async function operator(x, o, op) {
     o.confirmation &&
     op === "credit-" + o.confirmation &&
     o.confirm_until > now() &&
-    cash(o) &&
-    ["待付款", "待核款"].includes(o.status)
+    canCredit(o)
   ) {
     const next = await change(x, o, "待交付", { paid: now() });
     if (next) await both(x, next, "店铺已确认到账，请等待交付。", "已核款");
@@ -500,6 +522,8 @@ export async function operator(x, o, op) {
   return x.say("此操作已失效。");
 }
 export async function preview(x, o) {
+  if (!JSON.parse(o.snapshot).payee)
+    return card(x, o, x.me, "请暂停并核查旧单。");
   return deliver(
     x,
     x.me,

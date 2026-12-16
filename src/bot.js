@@ -38,9 +38,10 @@ async function callback(x, data, st) {
   if (data === "ready" && x.owner) {
     await run(
       x.e,
-      "UPDATE shops SET ready=1 WHERE id=? AND owner=?",
+      "UPDATE shops SET ready=1 WHERE id=? AND owner=? AND secret=? AND ready=0",
       x.s.id,
       x.me,
+      x.s.secret,
     );
     return x.say("绑定完成，请回到开通页填写商品。以后可发送 /manage。");
   }

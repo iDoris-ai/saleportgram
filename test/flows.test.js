@@ -641,3 +641,80 @@ test("旧任务、过期版本和非待付款订单都不发信，旧快照缺�
   }
   assert.equal(x.mails.length, 0);
 });
+test("待核款误暂停后，旧确认被撤销，商家可重新核款后交付，无需二次付款", async () => {
+  const x = setup();
+  await x.init();
+  const p = await x.api("publish", { product: { ...sample, mode: "direct" } });
+  await x.order(p);
+  await x.press(111, "上传收款码");
+  await x.tg(111, { photo: [{ file_id: "wallet" }], caption: "Wallet" });
+  await x.press(111, "确认发送");
+  await x.press(222, "我已付款");
+  const state = () =>
+    x.db.prepare("SELECT status,qr,confirmation FROM orders").get();
+  assert.equal(state().status, "待核款");
+  await x.press(111, "已到账");
+  const stale = x.button(111, "确认收到");
+  await x.press(222, "误报");
+  assert.equal(state().status, "付款暂停");
+  assert.equal(state().qr, null);
+  assert.equal(state().confirmation, null);
+  await x.tg(111, { cb: stale });
+  assert.equal(state().status, "付款暂停");
+  await x.press(111, "已到账");
+  const current = x.button(111, "确认收到");
+  assert.notEqual(current, stale);
+  await x.tg(222, { cb: current });
+  assert.equal(state().status, "付款暂停");
+  await x.tg(111, { cb: current });
+  assert.equal(state().status, "待交付");
+  assert.equal(state().qr, null);
+  await x.press(111, "完成交付");
+  assert.equal(state().status, "已完成");
+  assert.equal(x.out.filter((v) => v.chat_id === "222" && v.photo).length, 0);
+});
+test("注册新 webhook 期间不能用旧绑定码抢先认领，注册后仍能接收消息", async () => {
+  const x = setup();
+  const first = await x.api("connect", { token: x.token });
+  await x.tg(111, "/start " + first.link.split("=")[1]);
+  const { code } = await (await x.request("/api/status", {}, first.key)).json();
+  assert.ok(code);
+  const send = x.env.transport;
+  let confirm;
+  x.env.transport = async (url, opts) => {
+    const response = await send(url, opts);
+    if (url.endsWith("/setWebhook"))
+      confirm = await x.request("/api/confirm", { code }, first.key);
+    return response;
+  };
+  const next = await x.api("connect", { token: x.token });
+  assert.equal(confirm.status, 429);
+  assert.equal(x.db.prepare("SELECT owner FROM shops").get().owner, null);
+  await x.tg(111, "/start " + next.link.split("=")[1]);
+  const fresh = await (await x.request("/api/status", {}, next.key)).json();
+  assert.ok(fresh.code);
+  assert.equal(
+    (await x.request("/api/confirm", { code: fresh.code }, next.key)).status,
+    200,
+  );
+  await x.press(111, "已收到");
+  assert.equal(x.db.prepare("SELECT ready FROM shops").get().ready, 1);
+});
+test("旧快照无收款方时商家可暂停核查并关闭，不允许换码", async () => {
+  const x = setup();
+  await x.init();
+  const p = await x.api("publish", { product: { ...sample, mode: "direct" } });
+  await x.order(p);
+  await x.press(111, "上传收款码");
+  await x.tg(111, { photo: [{ file_id: "wallet" }], caption: "Wallet" });
+  await x.press(111, "确认发送");
+  const old = x.button(111, "更换收款码");
+  x.db.exec("UPDATE orders SET snapshot=json_remove(snapshot,'$.payee')");
+  await x.tg(111, { cb: old });
+  assert.doesNotMatch(JSON.stringify(x.last(111)), /undefined|更换收款码/);
+  await x.press(111, "缺少收款方");
+  assert.equal((await x.api("list")).orders[0].status, "付款暂停");
+  await x.press(111, "核查后关闭");
+  await x.press(111, "确认已解决");
+  assert.equal((await x.api("list")).orders[0].status, "已取消");
+});
