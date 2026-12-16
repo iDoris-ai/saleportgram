@@ -60,10 +60,16 @@ async function route(req, e, ctx) {
   const method = req.method;
   if (path === "/healthz")
     return json({
+      revision: e.BUILD_SHA,
       ok: !!(await one(e, "SELECT count(*) n FROM shops")) && !!e.MASTER_KEY,
     });
   if (method === "GET" && /^\/p\/[a-f0-9]{16}$/.test(path))
-    return page(e, path.slice(3));
+    return page(
+      e,
+      path.slice(3),
+      null,
+      new URL(req.url).searchParams.get("lang"),
+    );
   if (method === "POST" && path === "/mailhook") {
     await inbound(e, req, (await bounded(req.body, 250000)).toString());
     return json({ ok: true });
@@ -119,7 +125,12 @@ async function route(req, e, ctx) {
     );
   }
   check(method === "GET" || method === "HEAD", "找不到页面", 404);
-  const r = await e.ASSETS.fetch(req);
+  const asset = new URL(req.url);
+  if (path === "/" && asset.hostname === "bots.idoris.ai")
+    asset.pathname = "/directory";
+  if (path === "/saleportgram" || path === "/saleportgram/")
+    asset.pathname = "/";
+  const r = await e.ASSETS.fetch(new Request(asset, req));
   const response = new Response(r.body, r);
   response.headers.set(
     "Content-Security-Policy",

@@ -34,15 +34,25 @@ async function connect(e, token, origin, old) {
   check(bot.is_bot && /^[A-Za-z0-9_]+$/.test(bot.username), "无法识别此 Bot");
   const prior = await one(
     e,
-    "SELECT id,owner FROM shops WHERE bot=?",
+    "SELECT id,owner,secret FROM shops WHERE bot=?",
     String(bot.id),
   );
-  const resume = !old && prior && !prior.owner;
+  // Only Telegram can validate a replacement token. Never transfer shop ownership.
+  const reconnect =
+    !old &&
+    prior?.owner &&
+    (!prior.secret || token !== (await open(e, prior.id, prior.secret)));
+  const resume = !old && prior && (!prior.owner || reconnect);
   const id = old?.id || (resume && prior.id) || uid(20),
     callback = origin + "/hooks/" + id;
   if (old) check(old.bot === String(bot.id), "只能更换同一个 Bot 的 Token");
   const info = await call("getWebhookInfo");
-  if (prior?.owner && !old && info.url === origin + "/hooks/" + prior.id)
+  if (
+    prior?.owner &&
+    !old &&
+    !reconnect &&
+    (!info.url || info.url === origin + "/hooks/" + prior.id)
+  )
     check(false, "该 Bot 已绑定，请在 Telegram 私聊发送 /manage。", 409);
   check(
     !info.url || info.url === callback,
@@ -85,6 +95,22 @@ async function connect(e, token, origin, old) {
       id,
     );
     return json({ ok: true });
+  }
+  if (reconnect) {
+    check(
+      await run(
+        e,
+        "UPDATE shops SET username=?,secret=?,hook=?,ready=1 WHERE id=? AND secret=?",
+        bot.username,
+        secret,
+        await hash(hook),
+        id,
+        prior.secret,
+      ),
+      "请重新打开管理页",
+    );
+    await run(e, "DELETE FROM sessions WHERE shop=?", id);
+    return json({ reconnected: true });
   }
   if (resume) {
     check(
@@ -132,6 +158,7 @@ export async function admin(e, action, key, b, origin, ip) {
         live: JSON.stringify(validate(b.product, true)),
       },
       true,
+      b.lang,
     );
   }
   const h = await hash(action === "login" ? String(b.code || "") : key);
@@ -146,11 +173,40 @@ export async function admin(e, action, key, b, origin, ip) {
   }
   const s = await one(
     e,
-    "SELECT s.*,a.kind FROM shops s JOIN sessions a ON s.id=a.shop WHERE a.hash=? AND a.expires>unixepoch()",
+    "SELECT s.*,a.kind FROM shops s JOIN sessions a ON s.id=a.shop WHERE a.hash=? AND a.kind IN ('setup','admin') AND a.expires>unixepoch()",
     h,
   );
   check(s, "会话过期，请从 Telegram 发送 /manage 重新进入", 401);
   if (action === "status") return json({ ...profile(s), mail: mailOn(e) });
+  if (action === "disconnect") {
+    check(b.username === s.username, "请输入完整的 Bot 用户名");
+    check(s.ready && s.owner, "请先完成绑定");
+    const count = await one(
+      e,
+      "UPDATE shops SET paused=1 WHERE id=? AND NOT EXISTS(SELECT 1 FROM orders WHERE shop=shops.id AND status NOT IN ('已取消','已完成','咨询结束')) RETURNING id",
+      s.id,
+    );
+    check(count, "请先处理未完成的订单");
+    const token = await open(e, s.id, s.secret);
+    const { url } = await telegram(e, token, "getWebhookInfo");
+    if (url === origin + "/hooks/" + s.id)
+      await telegram(e, token, "deleteWebhook", {
+        drop_pending_updates: false,
+      });
+    // Keep order history but remove active credentials and revoke all browser sessions.
+    await run(
+      e,
+      "UPDATE shops SET secret='',hook='',paused=1,ready=0,link=NULL,code=NULL WHERE id=?",
+      s.id,
+    );
+    await run(e, "DELETE FROM sessions WHERE shop=?", s.id);
+    await run(
+      e,
+      "UPDATE products SET auto=0,qr=NULL,live=NULL,revision=revision+1 WHERE shop=?",
+      s.id,
+    );
+    return json({ ok: true });
+  }
   if (action === "logout") {
     await run(e, "DELETE FROM sessions WHERE hash=?", h);
     return json({ ok: true });
@@ -202,7 +258,7 @@ export async function admin(e, action, key, b, origin, ip) {
       b.paused ? 1 : 0,
       s.id,
     );
-  else if (action === "export") return page(e, b.id, s.id);
+  else if (action === "export") return page(e, b.id, s.id, b.lang);
   else if (action === "list") {
     const items = await all(
       e,

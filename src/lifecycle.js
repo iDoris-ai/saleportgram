@@ -1,3 +1,4 @@
+import { translate } from "../public/words.js";
 import {
   one,
   all,
@@ -32,8 +33,8 @@ export const active = (o) =>
   !["已取消", "已完成", "咨询结束"].includes(o.status);
 export const tag = (o) => "#" + o.id;
 export const key = (o, op) => `${op}:${o.id}:${o.version}`;
-const header = (o) =>
-  `${tag(o)} · ${o.status}\n${JSON.parse(o.snapshot).name} × ${o.quantity} · ${amount(JSON.parse(o.snapshot), o.amount)}`;
+const header = (o, lang) =>
+  `${tag(o)} · ${translate(lang, o.status)}\n${JSON.parse(o.snapshot).name} × ${o.quantity} · ${translate(lang, amount(JSON.parse(o.snapshot), o.amount))}`;
 export const cash = (o) =>
   JSON.parse(o.snapshot).category !== "digital" && o.amount > 0;
 export const askMail = (x, o) =>
@@ -41,12 +42,14 @@ export const askMail = (x, o) =>
   !o.email &&
   ["待客服确认", "待客户确认", "待发付款通知"].includes(o.status);
 export function controls(x, o, owner) {
-  const a = (t, op) => btn(t, key(o, op));
+  const a = (t, op) =>
+    btn(owner ? t : translate(JSON.parse(o.snapshot).lang, t), key(o, op));
   const rows = [];
   if (active(o)) rows.push([a(owner ? "回复客户" : "联系店铺", "say")]);
   if (owner) {
     if (["待客服确认", "待客户确认"].includes(o.status))
       rows.push([a("发报价", "quote")]);
+    if (o.status === "付款暂停") rows.push([a("核查后关闭此单", "resolve")]);
     if (o.status === "待发付款通知") rows.push([a("上传收款码", "qr")]);
     if (o.status === "待发送确认")
       rows.push([a("预览收款码", "preview"), a("换码", "qr")]);
@@ -60,6 +63,9 @@ export function controls(x, o, owner) {
   } else {
     if (o.status === "待客户确认")
       rows.push([a("接受报价", "accept"), a("继续商量", "revise")]);
+    if (o.status === "待付款") rows.push([a("核对收款方并查看码", "verifyqr")]);
+    if (o.status === "待付款" || (o.sent && o.status === "待发送确认"))
+      rows.push([a("收款信息不符，暂停付款", "mismatch")]);
     if (o.status === "待付款" || (o.sent && o.status === "待发送确认"))
       rows.push([a("我已付款", "reported")]);
     if (askMail(x, o)) rows.push([a("也发到邮箱", "email")]);
@@ -104,11 +110,13 @@ export async function deliver(
 }
 export async function card(x, o, to, note = "", photo = null) {
   const owner = to === x.s.owner;
+  const lang = owner ? "zh" : JSON.parse(o.snapshot).lang;
   const text = [
-    header(o),
-    note,
-    o.detail,
-    o.quote,
+    header(o, lang),
+    !owner && o.status === "待付款" ? paymentWarning(o) : null,
+    translate(lang, note),
+    photo ? null : o.detail,
+    photo ? null : o.quote,
     owner && o.mail ? "邮件 · " + o.mail : null,
   ]
     .filter(Boolean)
@@ -166,7 +174,7 @@ export async function catalog(x) {
   ]);
   return x.say(
     x.owner
-      ? "接单工作台\n/orders 查看订单\n/manage 管理商品\n选择固定价商品可配置自动发码。"
+      ? "接单工作台\n/orders 查看订单\n/manage 管理商品\n选择固定价商品可配置自动提醒。"
       : list.length
         ? "欢迎，选择商品了解详情。"
         : "店铺筹备中，请稍后再来。",
@@ -181,25 +189,38 @@ export async function show(x, action, id, rev) {
   const ref = item.id + "_" + item.revision;
   if (x.owner) {
     if (p.mode !== "direct" || p.category === "digital")
-      return x.say("只有直接下单的实物或线下服务支持自动发码。");
+      return x.say("只有直接下单的实物或线下服务支持自动提醒。");
     await state(x, { op: "auto", id, rev: item.revision });
     return x.say(
       `${p.name} · ${price(p)}\n发送可重复使用的收款码照片，说明填写支付方式。只能使用由买家填写金额的通用码。发 /cancel 退出。`,
-      item.auto ? [[btn("关闭自动发码", "off_" + ref)]] : [],
+      item.auto ? [[btn("关闭自动提醒", "off_" + ref)]] : [],
     );
   }
   if (rev != item.revision || action === "p") {
     const rows =
       p.category === "digital"
         ? []
-        : [[btn(p.mode === "direct" ? "选择数量" : "提交需求", "buy_" + ref)]];
-    rows.push([btn("联系店铺", "q_" + ref)]);
+        : [
+            [
+              btn(
+                x.t(p.mode === "direct" ? "选择数量" : "提交需求"),
+                "buy_" + ref,
+              ),
+            ],
+          ];
+    rows.push([btn(x.t("联系店铺"), "q_" + ref)]);
     return x.say(
       [
-        rev != item.revision ? "商品已更新，请确认最新条件。" : "",
+        rev != item.revision ? x.t("商品已更新，请确认最新条件。") : "",
         p.store,
+        p.payee ? x.t("商家声明收款方") + " · " + p.payee : null,
         p.name,
-        price(p),
+        p.pricing === "ask"
+          ? x.t("联系报价")
+          : amount(p) +
+            (p.pricing === "from" ? " " + x.t("起") : "") +
+            " / " +
+            p.unit,
         p.description,
         p.delivery,
         p.policy,
@@ -229,7 +250,11 @@ export async function prepare(x, st, t) {
     st.qty = Number(t);
     if (p.question || p.mode === "review") {
       await state(x, { ...st, op: "detail" });
-      return x.say(p.question || "请填写需求、交付日期或其他备注。");
+      return deliver(
+        x,
+        x.me,
+        p.question || x.t("请填写需求、交付日期或其他备注。"),
+      );
     }
   } else st.detail = t;
   const token = uid(16);
@@ -238,14 +263,14 @@ export async function prepare(x, st, t) {
     [
       p.name,
       st.op === "inquiry"
-        ? "提交咨询"
-        : `数量 ${st.qty} · ${p.mode === "review" ? "客服确认后再付款" : amount(p, p.price * st.qty)}`,
+        ? x.t("提交咨询")
+        : `${x.t("数量")} ${st.qty} · ${p.mode === "review" ? x.t("客服确认后再付款") : amount(p, p.price * st.qty)}`,
       st.detail,
       p.delivery,
     ]
       .filter(Boolean)
       .join("\n"),
-    [[btn("确认提交", "submit:" + token), btn("取消", "back")]],
+    [[btn(x.t("确认提交"), "submit:" + token), btn(x.t("取消"), "back")]],
   );
 }
 export async function submit(x, st, token) {
@@ -257,6 +282,7 @@ export async function submit(x, st, token) {
     return show(x, "p", st.id, st.rev);
   }
   const p = JSON.parse(item.live);
+  p.lang = x.lang;
   delete p.image;
   const direct = !st.inquiry && p.mode === "direct" && p.category !== "digital";
   const id = (await hash(x.s.id + x.me + token)).slice(0, 12);
@@ -299,14 +325,28 @@ SELECT ?,?,?,?,?,?,?,?,?,?,?,? FROM products p JOIN shops s ON p.shop=s.id WHERE
     "新订单 · 直接回复此消息即可联系客户",
   );
 }
+function paymentWarning(o) {
+  const p = JSON.parse(o.snapshot);
+  return (
+    translate(p.lang, "商家声明收款方") +
+    " · " +
+    p.payee +
+    "\n" +
+    translate(
+      p.lang,
+      "支付前请在付款应用核对收款方、币种与金额。如有不同请停止。平台不认证商家，不提供担保。邮件不会提供收款码。",
+    )
+  );
+}
 async function payNotice(x, o, qr, method) {
-  if (!cash(o) || !qr || !method) return x.say("付款资料不完整。");
+  if (!cash(o) || !qr || !method || !JSON.parse(o.snapshot).payee)
+    return x.say("付款资料不完整。");
   const next = await change(x, o, "待付款", { qr, method, sent: 1 });
   if (!next) return;
-  const note = `${method} · 请核对收款方，备注 ${tag(o)}。已付请勿重复付款。`;
+  const note = `${method} · ${tag(o)} · ${translate(JSON.parse(o.snapshot).lang, "已付请勿重复付款。")}`;
   let result = "Telegram 已提交";
   try {
-    await card(x, next, o.person, note, qr);
+    await card(x, next, o.person, note);
   } catch {
     result = "Telegram 发送结果未知，请与客户核对后再换码。";
   }
@@ -331,15 +371,26 @@ export async function showOrders(x, page = 0) {
   const buttons = rows
     .slice(0, 10)
     .map((o) => [
-      btn(header(o).replace("\n", " ").slice(0, 55), key(o, "view")),
+      btn(header(o, x.lang).replace("\n", " ").slice(0, 55), key(o, "view")),
     ]);
   const nav = [];
-  if (page) nav.push(btn("上一页", "orders:" + (page - 1)));
-  if (rows.length > 10) nav.push(btn("下一页", "orders:" + (page + 1)));
+  if (page) nav.push(btn(x.t("上一页"), "orders:" + (page - 1)));
+  if (rows.length > 10) nav.push(btn(x.t("下一页"), "orders:" + (page + 1)));
   if (nav.length) buttons.push(nav);
   return x.say(rows.length ? "选择订单查看详情" : "暂无订单", buttons);
 }
 export async function operator(x, o, op) {
+  if (op === "resolve" && o.status === "付款暂停") {
+    return x.say(
+      "先核对是否已扣款，已扣款请联系支付机构处理。仅在双方已解决后关闭。",
+      [[btn("确认已解决并关闭", key(o, "resolved"))]],
+    );
+  }
+  if (op === "resolved" && o.status === "付款暂停") {
+    const next = await change(x, o, "已取消", { qr: null });
+    if (next) await both(x, next, "原订单已关闭，勿使用原收款码。");
+    return;
+  }
   if (op === "paid" && ["待付款", "待核款"].includes(o.status)) {
     const nonce = uid(12);
     if (
@@ -429,9 +480,11 @@ export async function preview(x, o) {
     x.me,
     header(o) +
       "\n" +
+      JSON.parse(o.snapshot).payee +
+      " · " +
       o.method +
-      " · 请确认收款方和金额\n发送至客户 Telegram" +
-      (o.email ? " 和 " + o.email : ""),
+      " · 核对实际收款方和金额\n客户在原 Bot 查码。邮件仅提醒。" +
+      (o.email ? "提醒地址 " + o.email : ""),
     [[btn("确认发送", key(o, "send")), btn("换码", key(o, "qr"))]],
     o,
     o.qr,

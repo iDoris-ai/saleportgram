@@ -10,6 +10,7 @@ import { money, open, seal } from "../src/core.js";
 const origin = "https://example.test";
 const sample = {
   store: "小满",
+  payee: "小满花店",
   name: "花束 <b>",
   description: "<script>alert(1)</script>",
   category: "physical",
@@ -209,6 +210,7 @@ test("拒绝占用已有回调，验证来源、Webhook 密钥和管理会话", 
   );
   await x.tg(111, "/manage");
   const code = x.last(111).reply_markup.inline_keyboard[0][0].url.split("=")[1];
+  assert.equal((await x.request("/api/list", {}, code)).status, 401);
   assert.ok((await x.api("login", { code })).key);
   assert.equal((await x.request("/api/login", { code })).status, 401);
   x.occupied();
@@ -273,6 +275,9 @@ test("客服确认、过期报价、付款预览、重复核款、交付与聊�
   await tg(333, { cb: send });
   assert.match(last(333).text, /找不到/);
   await Promise.all([tg(111, { cb: send }), tg(111, { cb: send })]);
+  assert.equal(x.out.filter((o) => o.photo && o.chat_id === "222").length, 0);
+  await press(222, "核对收款方");
+  assert.match(last(222).caption, /小满花店/);
   assert.equal(x.out.filter((o) => o.photo && o.chat_id === "222").length, 1);
   await press(222, "我已付款");
   const get = async () => (await x.api("list")).orders[0];
@@ -293,7 +298,7 @@ test("客服确认、过期报价、付款预览、重复核款、交付与聊�
   await press(111, "完成交付");
   assert.equal((await get()).status, "已完成");
 });
-test("直接下单、自动发码、不扣库存、暂停与下架", async () => {
+test("直接下单、自动提醒、不扣库存、暂停与下架", async () => {
   const x = setup();
   await x.init();
   const p = await x.api("publish", { product: { ...sample, mode: "direct" } });
@@ -313,7 +318,7 @@ test("直接下单、自动发码、不扣库存、暂停与下架", async () =>
   await x.api("hide", p);
   assert.equal((await x.request("/p/" + p.id)).status, 404);
 });
-test("邮箱验证、付款附件、签名回信、送达回执", async () => {
+test("邮箱验证、无附件提醒、签名回信、送达回执", async () => {
   const x = setup();
   Object.assign(x.env, {
     RESEND_API_KEY: "mock",
@@ -331,7 +336,9 @@ test("邮箱验证、付款附件、签名回信、送达回执", async () => {
   await x.press(111, "上传收款码");
   await x.tg(111, { photo: [{ file_id: "qr" }], caption: "微信" });
   await x.press(111, "确认发送");
-  assert.equal(x.mails[1].attachments[0].content, "AQID");
+  assert.equal(x.mails[1].attachments, undefined);
+  assert.doesNotMatch(x.mails[1].text, /https?:|小满|微信|<script>/);
+  assert.match(x.mails[1].text, /\/orders/);
   const post = async (body) => {
     const date = new Date(),
       sig = new Webhook(x.env.RESEND_WEBHOOK_SECRET).sign(
@@ -401,4 +408,108 @@ test("数字商品和起步价不能直接发码", async () => {
   });
   await x.tg(222, "/start p_" + q.id + "_1");
   assert.ok(x.button(222, "提交需求"));
+});
+test("更换收款码后旧操作失效，收款人不符会暂停订单，不能继续查码", async () => {
+  const x = setup();
+  await x.init();
+  const p = await x.api("publish", { product: { ...sample, mode: "direct" } });
+  await x.order(p);
+  assert.equal(
+    (await x.request("/api/disconnect", { username: "flowers_bot" })).status,
+    400,
+  );
+  await x.press(111, "上传收款码");
+  await x.tg(111, { photo: [{ file_id: "original" }], caption: "微信" });
+  await x.press(111, "确认发送");
+  const old = x.button(222, "核对收款方");
+  await x.press(111, "更换收款码");
+  await x.tg(111, { photo: [{ file_id: "replacement" }], caption: "支付宝" });
+  await x.press(111, "确认发送");
+  await x.tg(222, { cb: old });
+  assert.match(x.last(222).text, /旧操作失效/);
+  assert.equal(x.last(222).photo, undefined);
+  const current = x.button(222, "核对收款方");
+  await x.tg(333, { cb: current });
+  assert.equal(x.last(333).photo, undefined);
+  await x.tg(222, { cb: current });
+  assert.equal(x.last(222).photo, "replacement");
+  await x.press(222, "收款信息不符");
+  assert.match(x.last(222).text, /请勿付款/);
+  assert.equal(x.db.prepare("SELECT qr FROM orders").get().qr, null);
+  await x.tg(222, { cb: current });
+  assert.equal(x.last(222).photo, undefined);
+  assert.equal((await x.api("list")).orders[0].status, "付款暂停");
+  await x.press(111, "核查后关闭");
+  await x.press(111, "确认已解决");
+  assert.equal((await x.api("list")).orders[0].status, "已取消");
+});
+test("解除托管清除在线凭证、会话和在售页，恢复连接不变更接单人", async () => {
+  const x = setup();
+  await x.init();
+  const p = await x.api("publish", { product: sample });
+  const old = x.hook();
+  assert.equal(
+    (await x.request("/api/disconnect", { username: "other" })).status,
+    400,
+  );
+  await x.api("disconnect", { username: "flowers_bot" });
+  assert.equal((await x.request("/api/status", {})).status, 401);
+  assert.equal((await x.request("/p/" + p.id)).status, 404);
+  assert.equal(x.db.prepare("SELECT secret FROM shops").get().secret, "");
+  assert.equal(
+    (
+      await x.request(new URL(old.url).pathname, { update_id: 42 }, "", {
+        "x-telegram-bot-api-secret-token": old.secret_token,
+      })
+    ).status,
+    401,
+  );
+  assert.deepEqual(await x.api("connect", { token: x.token }), {
+    reconnected: true,
+  });
+  await x.tg(111, "/manage");
+  assert.match(x.last(111).text, /管理链接/);
+  assert.equal(x.db.prepare("SELECT paused FROM shops").get().paused, 1);
+});
+test("六语商品页保留商家原文并展示收款人，无收款名不能发布实物", async () => {
+  const x = setup();
+  await x.init();
+  assert.equal(
+    (await x.request("/api/publish", { product: { ...sample, payee: "" } }))
+      .status,
+    400,
+  );
+  const p = await x.api("publish", {
+    product: { ...sample, payee: "Kit & Co" },
+  });
+  for (const lang of ["zh", "en", "th", "es", "fr", "de"]) {
+    const r = await x.request("/p/" + p.id + "?lang=" + lang);
+    const html = await r.text();
+    assert.ok(
+      html.includes('lang="' + lang + '"') &&
+        html.includes("Kit &amp; Co") &&
+        html.includes("#buyer") &&
+        html.includes(sample.store),
+    );
+    if (lang !== "zh")
+      assert.doesNotMatch(html, /商家声明收款方|售后说明|交付及费用/);
+  }
+});
+test("英语商品页下单后，商家仍用中文接单，买家可核对、查码和报告异常", async () => {
+  const x = setup();
+  await x.init();
+  const p = await x.api("publish", { product: { ...sample, mode: "direct" } });
+  await x.tg(222, "/start p_" + p.id + "_1_en");
+  await x.press(222, "Choose quantity");
+  await x.tg(222, "2");
+  await x.press(222, "Confirm");
+  await x.press(111, "上传收款码");
+  await x.tg(111, { photo: [{ file_id: "test" }], caption: "Wallet" });
+  await x.press(111, "确认发送");
+  assert.match(x.last(222).text, /No QR by email/);
+  await x.press(222, "Check payee");
+  assert.match(x.last(222).caption, /小满花店/);
+  await x.press(222, "Mismatch");
+  assert.match(x.last(222).text, /Do not pay/);
+  assert.match(x.last(111).text, /买家报告/);
 });
